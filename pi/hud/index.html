@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BOBBY-DEX OS</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23dc2626' stroke='%23fff' stroke-width='2'/><path d='M2 16h28' stroke='%23060913' stroke-width='3'/><circle cx='16' cy='16' r='5' fill='%23fff' stroke='%23060913' stroke-width='2'/></svg>" />
+  <link rel="stylesheet" href="./hud.css" />
+</head>
+<body data-theme="crimson">
+
+  <!-- 3px Sleek Pokédex Rim Light -->
+  <div class="dex-rim" aria-hidden="true"></div>
+
+  <!-- Subtle Pokéball Ambient Watermark -->
+  <svg class="pokeball-bg" viewBox="0 0 200 200" fill="none" stroke="#ffffff" stroke-width="7" aria-hidden="true">
+    <circle cx="100" cy="100" r="88" />
+    <line x1="12" y1="100" x2="72" y2="100" />
+    <line x1="128" y1="100" x2="188" y2="100" />
+    <circle cx="100" cy="100" r="28" />
+    <circle cx="100" cy="100" r="12" />
+  </svg>
+
+  <!-- Minimal Floating Corner Controls (No Big Header Bar!) -->
+  <div id="cornerBrand" class="corner-brand" role="button" tabindex="0" title="Tap to Talk">
+    <span class="mini-lens"></span>
+    <span class="corner-label">BOBBY-DEX</span>
+    <span id="mutedPill" class="muted-pill">MUTED</span>
+  </div>
+
+  <button id="menuFab" class="menu-fab" type="button" aria-label="Open Settings Menu">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="17" x2="20" y2="17" />
+    </svg>
+  </button>
+
+  <!-- HORIZONTAL SWIPEABLE PAGE DECK -->
+  <div id="pager" class="pager">
+
+    <!-- PAGE 1: CALM GLANCEABLE AMBIENT HOME -->
+    <section class="page" data-page="0">
+      <div class="home-grid">
+        <!-- Hero Clock & Live Activity Card -->
+        <div class="glass-card clock-card">
+          <div class="clock-kicker">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2.2" />
+              <path d="M2 12h7M15 12h7" stroke="currentColor" stroke-width="2" />
+              <circle cx="12" cy="12" r="3" fill="var(--accent)" />
+            </svg>
+            <span id="ambientStatusText">STANDBY • HEY BOBBY</span>
+          </div>
+
+          <div class="clock-hero-wrap">
+            <div>
+              <span id="heroTime" class="hero-time">--:--</span><span id="heroAmPm" class="hero-ampm"></span>
+            </div>
+            <div id="heroDate" class="hero-date">---</div>
+          </div>
+
+          <div class="live-pills">
+            <div id="nextAlarmPill" class="ambient-pill" style="display: none;">⏰ <span id="nextAlarmText"></span></div>
+            <div id="liveTimerPill" class="live-timer-pill" title="Tap to view Timers">
+              <span>⏱️</span>
+              <span id="liveTimerVal">00:00</span>
+              <span id="liveTimerLabel" style="font-size:0.74rem; opacity:0.85;"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Glanceable Stack -->
+        <div class="home-right">
+          <!-- Glance Card: Latest Bobby Summary OR Upcoming Quests -->
+          <div id="glanceCard" class="glass-card glance-card" role="button" tabindex="0">
+            <div class="glance-top">
+              <span id="glanceKicker" style="font-family:var(--font-mono); font-size:0.74rem; font-weight:700; color:var(--text-dim);">TODAY'S QUESTS</span>
+              <span id="glanceBadge" class="type-badge type-HOMEWORK">2 DUE</span>
+            </div>
+            <div>
+              <div id="glanceTitle" class="glance-title">Fractions &amp; Ratios Worksheet</div>
+              <div id="glanceSub" class="glance-sub">Math • Due Tomorrow — Swipe left to check off homework &amp; reminders.</div>
+            </div>
+            <div class="glance-foot">
+              <span id="glanceFootLeft">Tap to view Quests</span>
+              <span id="glanceFootRight">→</span>
+            </div>
+          </div>
+
+          <!-- Compact Voice-First Tap-to-Talk Companion Card -->
+          <div id="talkCard" class="talk-card" role="button" tabindex="0" aria-label="Tap to Talk to Bobby">
+            <div class="mini-rotom">
+              <div id="miniVisor" class="mini-visor">
+                <div class="mini-eye"></div>
+                <div class="mini-eye"></div>
+              </div>
+              <div>
+                <div class="talk-copy-main">Ask Bobby</div>
+                <div id="wakeHint" class="talk-copy-sub">Say "Hey Bobby" or tap</div>
+              </div>
+            </div>
+            <div class="talk-orb" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 2: HOMEWORK QUESTS & REMINDERS (SWIPE LEFT) -->
+    <section class="page" data-page="1">
+      <div class="page-grid-2">
+        <div class="section-card">
+          <div class="section-head">
+            <div class="section-title" style="color: #6ee7b7;">
+              <span>Homework Due</span>
+              <span id="hwCount" class="count-chip">0</span>
+            </div>
+            <button class="add-pill-btn" data-open-modal="homework" type="button">+ Add</button>
+          </div>
+          <div id="homeworkList" class="scroll-list"></div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-head">
+            <div class="section-title" style="color: #d8b4fe;">
+              <span>Reminders</span>
+              <span id="remCount" class="count-chip">0</span>
+            </div>
+            <button class="add-pill-btn" data-open-modal="reminder" type="button">+ Add</button>
+          </div>
+          <div id="reminderList" class="scroll-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 3: ALARMS & TIMERS (SWIPE LEFT AGAIN — SECONDARY MANUAL CONTROLS) -->
+    <section class="page" data-page="2">
+      <div class="page-grid-2">
+        <div class="section-card">
+          <div class="section-head">
+            <div class="section-title" style="color: #fde047;">
+              <span>Timers</span>
+              <span class="count-chip">Voice or Tap</span>
+            </div>
+          </div>
+          <div class="timer-grid">
+            <button class="timer-btn" data-quick-timer="1" type="button">+1m</button>
+            <button class="timer-btn" data-quick-timer="5" type="button">+5m</button>
+            <button class="timer-btn" data-quick-timer="10" type="button">+10m</button>
+            <button class="timer-btn" data-quick-timer="15" type="button">+15m</button>
+            <button class="timer-btn" data-quick-timer="20" type="button">+20m</button>
+            <button class="timer-btn" data-quick-timer="30" type="button">+30m</button>
+          </div>
+          <div id="timersList" class="scroll-list"></div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-head">
+            <div class="section-title" style="color: #fca5a5;">
+              <span>Alarms</span>
+              <span id="almCount" class="count-chip">0 ON</span>
+            </div>
+            <button class="add-pill-btn" data-open-modal="alarm" type="button">+ Alarm</button>
+          </div>
+          <div id="alarmsList" class="scroll-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 4: MYLES'S CUSTOM APPS & CARDS (BUILT WITH GEMINI!) -->
+    <section class="page" data-page="3">
+      <div id="customAppsGrid" class="custom-apps-grid"></div>
+    </section>
+
+  </div>
+
+  <!-- SWIPE PAGINATION DOTS -->
+  <nav id="pagerDots" class="pager-dots" aria-label="Pages">
+    <button class="page-dot active" data-goto="0" type="button"><span class="pip"></span>Home</button>
+    <button class="page-dot" data-goto="1" type="button"><span class="pip"></span>Quests</button>
+    <button class="page-dot" data-goto="2" type="button"><span class="pip"></span>Alarms &amp; Timers</button>
+    <button class="page-dot" data-goto="3" type="button"><span class="pip"></span>★ My Apps</button>
+  </nav>
+
+  <!-- FULL-FOCUS VOICE & RESPONSE SUMMARY OVERLAY -->
+  <div id="voiceOverlay" class="voice-overlay">
+    <!-- Listening / Thinking Focus -->
+    <div id="listenStage" class="listen-stage">
+      <div id="bigVisor" class="big-rotom-visor">
+        <div class="big-eye"></div>
+        <div class="big-eye"></div>
+      </div>
+      <div id="listenStateTag" class="listen-state-tag">LISTENING</div>
+      <div id="listenText" class="listen-text">Ask Bobby anything...</div>
+      <div id="bigEq" class="big-eq"></div>
+      <button id="dismissListenBtn" class="sheet-btn" type="button">Cancel</button>
+    </div>
+
+    <!-- Pokédex Entry Response Summary Focus -->
+    <div id="summarySheet" class="summary-sheet">
+      <div class="sheet-top">
+        <div class="sheet-meta">
+          <span id="sheetEntryNum">DEX ENTRY #001</span>
+          <span id="sheetCategory" class="type-badge type-SCIENCE">SCIENCE</span>
+        </div>
+        <div class="sheet-actions">
+          <button id="pinSheetBtn" class="sheet-btn" type="button">Pin</button>
+          <button id="closeSheetBtn" class="sheet-btn" type="button">Done ✕</button>
+        </div>
+      </div>
+
+      <div id="sheetPrompt" class="sheet-prompt"></div>
+      <h2 id="sheetTitle" class="sheet-title">Bobby Response</h2>
+      <ul id="sheetBullets" class="sheet-bullets"></ul>
+      <div id="sheetToast" class="sheet-toast"></div>
+      <div id="sheetFullText" class="sheet-full-text"></div>
+
+      <div class="sheet-footer">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="sheetEq" class="sheet-eq"></div>
+          <button id="toggleFullSpokenBtn" class="sheet-btn" style="height:30px; font-size:0.74rem;" type="button">Full Reply</button>
+        </div>
+        <button id="followUpBtn" class="sheet-btn" style="border-color:var(--accent-2); color:var(--accent-2);" type="button">🎙️ Ask Follow-Up</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER SETTINGS DRAWER (Seldomly Used Features Hidden Here!) -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="settingsDrawer" class="settings-drawer" aria-label="Settings">
+    <div class="drawer-head">
+      <div class="drawer-title">Bobby-Dex Settings</div>
+      <button id="closeDrawerBtn" class="sheet-btn" type="button">✕</button>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Microphone</div>
+          <div class="setting-sub">Pause wake-word listening</div>
+        </div>
+        <button id="muteSwitch" class="switch on" type="button" aria-label="Toggle microphone"></button>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Bedside Night Mode</div>
+          <div class="setting-sub">Low-glare crimson display</div>
+        </div>
+        <button id="nightSwitch" class="switch" type="button" aria-label="Toggle Night Mode"></button>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Pokédex Accent Theme</div>
+      <div class="theme-swatches" id="themeSwatches">
+        <button class="swatch active" data-set-theme="crimson" style="background:linear-gradient(135deg,#ef4444,#991b1b);" type="button">Dex</button>
+        <button class="swatch" data-set-theme="electric" style="background:linear-gradient(135deg,#facc15,#d97706); color:#1a1002;" type="button">Volt</button>
+        <button class="swatch" data-set-theme="water" style="background:linear-gradient(135deg,#38bdf8,#2563eb);" type="button">Wave</button>
+        <button class="swatch" data-set-theme="psychic" style="background:linear-gradient(135deg,#c084fc,#9333ea);" type="button">Aura</button>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-row">
+        <div class="setting-sub">Wake Word</div>
+        <div id="settingsWake" style="font-family:var(--font-mono); font-size:0.8rem; font-weight:700;">Hey Bobby</div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-sub">AI Model</div>
+        <div id="settingsModel" style="font-family:var(--font-mono); font-size:0.8rem; font-weight:700;">gemini-3.5-flash-lite</div>
+      </div>
+      <button id="resetChatBtn" class="drawer-btn" type="button">↺ Clear Conversation Memory</button>
+      <button id="exitKioskBtn" class="drawer-btn danger" type="button">Exit Fullscreen Kiosk</button>
+    </div>
+  </aside>
+
+  <!-- COMPLEX INPUT TOUCH MODAL -->
+  <div id="modalBackdrop" class="modal-backdrop">
+    <form id="complexModalForm" class="modal-box">
+      <h3 id="modalTitle">Add Item</h3>
+      <div id="modalFields" style="display:flex; flex-direction:column; gap:10px;"></div>
+      <div class="modal-actions">
+        <button id="modalCancelBtn" class="sheet-btn" type="button">Cancel</button>
+        <button class="btn-save" type="submit">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ALARM / TIMER RINGING OVERLAY -->
+  <div id="ringOverlay" class="ring-overlay">
+    <div style="font-size:3.2rem;">⚡⏰⚡</div>
+    <div id="ringTitle" class="ring-title">TIMER COMPLETE</div>
+    <div id="ringSub" style="color:var(--text-dim); font-size:1.1rem;">Bobby-Dex Alert</div>
+    <button id="ringDismissBtn" class="ring-dismiss" type="button">DISMISS</button>
+  </div>
+
+  <!-- SUBTLE PREVIEW DEMO CHIP (ONLY VISIBLE IN LAPTOP PREVIEW, HIDDEN ON REAL PI) -->
+  <div id="previewFabWrap" class="preview-fab-wrap">
+    <div id="previewPopover" class="preview-popover">
+      <button data-demo="listen" type="button">🎙️ Simulate Listening</button>
+      <button data-demo="think" type="button">🧠 Simulate Thinking</button>
+      <button data-demo="summary" type="button">⚡ Demo Pokédex Summary</button>
+      <button data-demo="timer" type="button">⏱️ Voice-Start 5m Timer</button>
+      <button data-demo="idle" type="button">🏠 Return to Ambient Home</button>
+    </div>
+    <button id="previewFab" class="preview-fab" type="button">⚡ Preview Sim</button>
+  </div>
+
+  <script src="./hud.js"></script>
+</body>
+</html>

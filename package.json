@@ -1,0 +1,13 @@
+{
+  "name": "bobby-mission-control",
+  "version": "1.0.0",
+  "description": "Interactive Mission Control & SSH/SFTP Deployer for Project Bobby (Raspberry Pi 4 AI Assistant)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ssh2": "^1.16.0"
+  }
+}

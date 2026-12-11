@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project BOBBY — Interactive Build Deck</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23dc2626' stroke='%23fff' stroke-width='2'/><path d='M2 16h28' stroke='%23060914' stroke-width='3'/><circle cx='16' cy='16' r='5' fill='%23fff' stroke='%23060914' stroke-width='2'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+  <!-- SLIM KEYNOTE TOP BAR -->
+  <header class="topbar">
+    <div class="brand" id="brandHomeBtn" title="Jump to Slide 1">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#06101f" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h6M15 12h6" />
+          <circle cx="12" cy="12" r="2.5" fill="#06101f" stroke="none" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">PROJECT BOBBY</div>
+        <div class="brand-sub">90-Min Interactive Build Deck</div>
+      </div>
+    </div>
+
+    <!-- ELEVENLABS NARRATOR CONTROLS -->
+    <div class="narrator-bar">
+      <div id="narratorEq" class="narrator-eq" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <button id="autoNarrateBtn" class="pill-btn on" type="button" title="Automatically narrate slide intros using ElevenLabs">🔊 Auto-Intro: ON</button>
+      <button id="replayIntroBtn" class="pill-btn" type="button" title="Replay this slide's intro">▶ Intro</button>
+      <button id="stopAudioBtn" class="pill-btn" type="button" style="display: none;">⏹ Stop</button>
+    </div>
+
+    <div class="top-actions">
+      <button id="dadPrepTopBtn" class="pill-btn dad-pill" type="button">★ Papa Prep</button>
+      <button id="piStatusBtn" class="pill-btn" type="button">
+        <span class="status-dot"></span>
+        <span id="piStatusText">Pi Offline</span>
+      </button>
+      <button id="toggleLogsTopBtn" class="pill-btn" type="button">⌘ Logs</button>
+    </div>
+  </header>
+
+  <!-- FLOATING PI SSH CONNECTION POPOVER (Keeps top bar uncluttered!) -->
+  <div id="sshPopover" class="ssh-popover">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-family:var(--font-display); font-size:0.98rem;">Raspberry Pi SSH Link</strong>
+      <button id="closeSshPopBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+    </div>
+    <div class="field">
+      <label for="sshHost">Pi IP Address or Hostname</label>
+      <input id="sshHost" value="bobby.local" placeholder="bobby.local or Pi IP" />
+    </div>
+    <div class="field">
+      <label for="sshUser">Username</label>
+      <input id="sshUser" value="pi" placeholder="pi" />
+    </div>
+    <div class="field">
+      <label>
+        <span>Authentication</span>
+        <button id="authToggleBtn" class="btn btn-ghost btn-sm" type="button" style="padding:2px 8px; font-size:0.72rem;">Pass / Key: Pass</button>
+      </label>
+      <input id="sshPass" type="password" placeholder="SSH Password" />
+      <input id="sshKeyPath" type="text" value="~/.ssh/id_ed25519" placeholder="~/.ssh/id_ed25519" style="display:none;" />
+    </div>
+    <button id="connectBtn" class="btn btn-emerald" type="button">Connect &amp; Scan Pi</button>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <!-- CHAPTER RAIL (12 FOCUSED SLIDES) -->
+    <aside class="sidebar">
+      <div class="progress-box">
+        <div class="progress-top">
+          <span>ADVENTURE PROGRESS</span>
+          <span id="progressLabel">1 / 15</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="sidebarNav">
+        <button class="step-btn active" data-slide="1" type="button"><span class="step-num">1</span><div><div class="step-name">Opening Cartoon!</div><div class="step-time">~3 min • Story</div></div></button>
+        <button class="step-btn" data-slide="2" type="button"><span class="step-num">2</span><div><div class="step-name">Meet Project Bobby</div><div class="step-time">~5 min • Intro</div></div></button>
+        <button class="step-btn" data-slide="3" type="button"><span class="step-num">3</span><div><div class="step-name">Hardware Map</div><div class="step-time">~8 min • Wiring</div></div></button>
+        <button class="step-btn" data-slide="4" type="button"><span class="step-num">4</span><div><div class="step-name">Voice Pipeline</div><div class="step-time">~7 min • How AI Works</div></div></button>
+        <button class="step-btn" data-slide="5" type="button"><span class="step-num">5</span><div><div class="step-name">Wi-Fi &amp; SSH Link</div><div class="step-time">~7 min • Connect Pi</div></div></button>
+        <button class="step-btn" data-slide="6" type="button"><span class="step-num">6</span><div><div class="step-name">Sound &amp; Drivers</div><div class="step-time">~8 min • Mic &amp; Speakers</div></div></button>
+        <button class="step-btn" data-slide="7" type="button"><span class="step-num">7</span><div><div class="step-name">Python Toolkit</div><div class="step-time">~8 min • AI Libraries</div></div></button>
+        <button class="step-btn" data-slide="8" type="button"><span class="step-num">8</span><div><div class="step-name">Cloud Keys Vault</div><div class="step-time">~6 min • APIs &amp; .env</div></div></button>
+        <button class="step-btn" data-slide="9" type="button"><span class="step-num">9</span><div><div class="step-name">Bobby's Ears</div><div class="step-time">~8 min • Wit.ai STT</div></div></button>
+        <button class="step-btn" data-slide="10" type="button"><span class="step-num">10</span><div><div class="step-name">"Hey Bobby"</div><div class="step-time">~8 min • Wake Word</div></div></button>
+        <button class="step-btn" data-slide="11" type="button"><span class="step-num">11</span><div><div class="step-name">Bobby's Brain</div><div class="step-time">~7 min • Gemini LLM</div></div></button>
+        <button class="step-btn" data-slide="12" type="button"><span class="step-num">12</span><div><div class="step-name">Launch BOBBY-DEX</div><div class="step-time">~8 min • 7" Screen!</div></div></button>
+        <button class="step-btn" data-slide="13" type="button"><span class="step-num">13</span><div><div class="step-name">Silly Voice Lab</div><div class="step-time">~8 min • Voices</div></div></button>
+        <button class="step-btn" data-slide="14" type="button"><span class="step-num">14</span><div><div class="step-name">About Myles Profile</div><div class="step-time">~6 min • System Prompt</div></div></button>
+        <button class="step-btn" data-slide="15" type="button"><span class="step-num">15</span><div><div class="step-name">Mini App Studio</div><div class="step-time">∞ min • Build Apps!</div></div></button>
+      </nav>
+    </aside>
+
+    <!-- PRESENTATION STAGE -->
+    <main class="stage">
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 0: PAPA HOMEWORK (PRE-FLIGHT — ACCESSED VIA TOP BAR) -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="0">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker amber">PRE-FLIGHT // PAPA HOMEWORK</div>
+            <h1>Fresh Raspberry Pi OS Setup</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.35);">
+            <img src="/assets/pokemon/pikachu.png" alt="Pikachu" />
+            <span class="poke-caption">Pre-Flight Prep</span>
+          </div>
+        </div>
+
+        <div class="prep-list" id="dadPrepList">
+          <div class="prep-item" data-prep="gear">
+            <button class="prep-check" type="button">✓</button>
+            <div class="prep-body">
+              <div class="prep-title">1. Pull MicroSD Card &amp; Gather Hardware</div>
+              <div class="prep-desc">Pop the MicroSD card (16 GB+) into a card reader on your MacBook, and plug a <strong>USB microphone</strong> into one of the Pi 4's USB ports.</div>
+            </div>
+          </div>
+          <div class="prep-item" data-prep="imager">
+            <button class="prep-check" type="button">✓</button>
+            <div class="prep-body">
+              <div class="prep-title"><span>2. Install Raspberry Pi Imager</span><a class="btn btn-ghost btn-sm" href="https://www.raspberrypi.com/software/" target="_blank">Download ↗</a></div>
+              <div class="prep-desc">Pick <strong>Raspberry Pi 4</strong> → <strong>Raspberry Pi OS (64-bit) Desktop</strong> (not Lite!) → your MicroSD card.</div>
+            </div>
+          </div>
+          <div class="prep-item" data-prep="customize">
+            <button class="prep-check" type="button">✓</button>
+            <div class="prep-body">
+              <div class="prep-title">3. Pre-Configure Wi-Fi, Login &amp; SSH in EDIT SETTINGS</div>
+              <div class="prep-desc">
+                Set Hostname to <code>bobby</code>, create a fresh Username &amp; Password, enter Wi-Fi + Timezone, and enable SSH (password auth).
+                <div class="btn-row" style="margin-top:8px;">
+                  <button id="useBobbyHostBtn" class="btn btn-ghost btn-sm" type="button">Fill <code>bobby.local</code> into SSH Settings</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="prep-item" data-prep="flash">
+            <button class="prep-check" type="button">✓</button>
+            <div class="prep-body">
+              <div class="prep-title">4. Flash, Boot &amp; Power via Pi USB-C</div>
+              <div class="prep-desc">Plug your 5V 3A USB-C adapter into the Pi 4's USB-C port (the red/black GPIO wires power the 7" display too!). Wait ~90s for first boot.</div>
+            </div>
+          </div>
+          <div class="prep-item" data-prep="verify">
+            <button class="prep-check" type="button">✓</button>
+            <div class="prep-body">
+              <div class="prep-title">5. Verify SSH &amp; Keep 7" Screen Awake</div>
+              <div class="prep-desc">
+                <div class="btn-row" style="margin-top:6px;">
+                  <button id="dadConnectBtn" class="btn btn-emerald btn-sm" type="button">1. Test Pi Connection</button>
+                  <button class="btn btn-amber btn-sm" data-deploy="prep-display" type="button">2. Disable Screen Blanking</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button class="btn btn-primary" data-jump="1" type="button">Ready! Start Slide 1 with Myles →</button>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 1: ANIMATED STORY — MYLES & PIKACHU MEET BOBBY! -->
+      <!-- ===================================================== -->
+      <section class="slide active" data-index="1">
+        <div class="kicker coral" style="margin-bottom:8px;">SLIDE 01 OF 15 // OPENING ANIMATION</div>
+        <h1 style="margin-bottom:14px;">Myles &amp; Pikachu Meet BOBBY for the First Time!</h1>
+
+        <div class="cinema-wrap">
+          <div id="cinemaStage" class="cinema-stage">
+            <img class="cinema-bg" src="/assets/myles-bobby-intro.jpg" alt="Cartoon Myles and Pikachu talking to Bobby in Myles's bedroom" />
+            <div class="cinema-vignette"></div>
+
+            <!-- Pikachu Electric Sparks Overlay -->
+            <div id="sparkLayer" class="spark-layer" aria-hidden="true">
+              <span class="spark-bolt" style="left:55%; top:46%;">⚡</span>
+              <span class="spark-bolt" style="left:65%; top:41%; animation-delay:0.2s;">⚡</span>
+              <span class="spark-bolt" style="left:61%; top:64%; animation-delay:0.4s;">✨</span>
+            </div>
+
+            <!-- Comedy Punchline Burst -->
+            <div id="tootBurst" class="toot-burst">💨 WRONG ON SO MANY LEVELS!</div>
+
+            <!-- Live Animated Holographic BOBBY-DEX Screen -->
+            <div id="storyBobbyPip" class="story-bobby-pip" style="--story-state: #38bdf8;">
+              <div class="pip-head">
+                <span id="pipStateLabel">BOBBY-DEX • STANDBY</span>
+                <span id="pipClock">4:15 PM</span>
+              </div>
+              <div class="pip-eyes-row">
+                <div id="pipVisor" class="pip-visor">
+                  <div class="pip-eye"></div>
+                  <div class="pip-eye"></div>
+                </div>
+                <div id="pipEq" class="pip-eq">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+              <div class="pip-card">
+                <div id="pipCardTitle" class="pip-card-title">Waiting for "Hey Bobby"...</div>
+                <div id="pipCardLines" class="pip-card-lines">Say the wake word to wake up Bobby!</div>
+              </div>
+            </div>
+
+            <!-- Center Big Play Button Overlay -->
+            <div id="cinemaPlayOverlay" class="cinema-play-overlay">
+              <button id="playStoryBigBtn" class="big-play-btn" type="button">▶ Watch Myles &amp; Bobby's First Chat!</button>
+            </div>
+
+            <!-- Live Karaoke Dialogue Bar -->
+            <div id="storyDialogueBox" class="story-dialogue-box speaker-myles">
+              <span id="storySpeakerPill" class="speaker-pill">MYLES</span>
+              <div id="storyLineText" class="story-line-text">Press Play to see what happens when Myles says "Hey Bobby" for the first time!</div>
+            </div>
+          </div>
+
+          <div class="cinema-controls">
+            <div class="btn-row">
+              <button id="playStoryBtn" class="btn btn-primary btn-sm" type="button">▶ Play Animation</button>
+              <button id="stopStoryBtn" class="btn btn-ghost btn-sm" type="button" style="display:none;">⏹ Stop</button>
+              <div class="beat-dots" id="beatDots">
+                <button class="beat-dot active" data-beat="0" type="button">1. Hey Bobby</button>
+                <button class="beat-dot" data-beat="1" type="button">2. Who Made You?</button>
+                <button class="beat-dot" data-beat="2" type="button">3. Bobby Answers</button>
+                <button class="beat-dot" data-beat="3" type="button">4. Fart Joke!</button>
+                <button class="beat-dot" data-beat="4" type="button">5. Punchline</button>
+                <button class="beat-dot" data-beat="5" type="button">6. Let's Build!</button>
+              </div>
+            </div>
+
+            <div class="btn-row" style="font-size:0.8rem; color:var(--text-dim);">
+              <label for="mylesVoiceSelect" style="margin:0; font-weight:600;">Myles's Voice:</label>
+              <select id="mylesVoiceSelect" style="padding:5px 9px; font-size:0.8rem;">
+                <option value="SOYHLrjzK2X1ezoPC6cr">Harry (Energetic Young Male)</option>
+                <option value="TX3LPaxmHKxFdv7VOQHJ">Liam (Young Male)</option>
+                <option value="IKne3meq5aSn9XLyUdCD">Charlie (Casual Young Male)</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; margin:0;">
+                <input id="mylesPitchBoost" type="checkbox" checked />
+                <span>Kid Pitch</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 2: WELCOME MYLES — MEET PROJECT BOBBY           -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="2">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker">SLIDE 02 OF 15 // MISSION BRIEFING</div>
+            <h1>Welcome, Myles! Let's Build BOBBY</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(34, 211, 238, 0.38);">
+            <img src="/assets/pokemon/rotom.png" alt="Rotom" />
+            <span class="poke-caption">Rotom • Tech Partner</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button" title="Read intro out loud">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Hey Myles! Today we are turning a real mini computer and a 7-inch screen into Bobby—your own custom, Pokémon-inspired AI sidekick that listens for your voice, thinks with Gemini, and talks back in any silly voice you invent!
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #22d3ee;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">⚡</div>
+              <button class="speak-btn" data-speak-target="card" type="button" title="Read card out loud">🔊</button>
+            </div>
+            <h3>Real Hardware, Not Just an App</h3>
+            <p class="info-card-text" data-narrate-text>Inside the back of your 7-inch display is a Raspberry Pi 4—a real Linux computer the size of a deck of cards with a quad-core brain, Wi-Fi, and USB ports.</p>
+            <div class="card-fact">Fun Fact: A Raspberry Pi 4 is more powerful than the computers that guided Apollo spacecraft to the Moon!</div>
+          </div>
+
+          <div class="info-card" style="--card-accent: #a855f7;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">🧠</div>
+              <button class="speak-btn" data-speak-target="card" type="button" title="Read card out loud">🔊</button>
+            </div>
+            <h3>Your Own Custom AI Team</h3>
+            <p class="info-card-text" data-narrate-text>Instead of one giant mystery box, we are wiring together four specialized tools: a local wake word detector, speech-to-text ears, Gemini's super-brain, and ElevenLabs custom voices.</p>
+            <div class="card-fact">Just like building a balanced Pokémon team—each tool has its own specialty!</div>
+          </div>
+
+          <div class="info-card" style="--card-accent: #f43f5e;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">📟</div>
+              <button class="speak-btn" data-speak-target="card" type="button" title="Read card out loud">🔊</button>
+            </div>
+            <h3>BOBBY-DEX OS on Screen</h3>
+            <p class="info-card-text" data-narrate-text>When Bobby answers you, your 7-inch screen lights up like a Pokédex with a clean summary of the answer, plus swipeable cards for your clock, homework quests, timers, and reminders.</p>
+            <div class="card-fact">Zero boring terminal typing—we'll beam everything over Wi-Fi right from this deck!</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 3: HARDWARE MAP — HOW EVERYTHING CONNECTS       -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="3">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker amber">SLIDE 03 OF 15 // HARDWARE ANATOMY</div>
+            <h1>How All Our Hardware Connects</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.4);">
+            <img src="/assets/pokemon/pikachu.png" alt="Pikachu" />
+            <span class="poke-caption">Pikachu • 5V Power</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Before we write a single line of code, let's trace the real electricity and signals flowing through Bobby! Click any piece of hardware in the diagram below to see how power, audio, video, and Wi-Fi link together.
+          </div>
+        </div>
+
+        <div class="hw-stage">
+          <div class="hw-stage-top">
+            <strong style="font-family:var(--font-display); font-size:0.96rem;">Interactive Wiring Map — Click any component (or press →) to light up its exact ports</strong>
+            <button id="toggleRealPhotoBtn" class="btn btn-ghost btn-sm" type="button">📷 Show Our Actual Pi 4 Photo</button>
+          </div>
+
+          <div class="hw-split">
+            <div class="hw-svg-wrap">
+              <svg class="hw-svg" viewBox="0 0 960 468" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="pcbGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#1b7a43" />
+                  <stop offset="100%" stop-color="#0f4c29" />
+                </linearGradient>
+                <linearGradient id="metalGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#e2e8f0" />
+                  <stop offset="50%" stop-color="#94a3b8" />
+                  <stop offset="100%" stop-color="#64748b" />
+                </linearGradient>
+                <linearGradient id="cpuGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#cbd5e1" />
+                  <stop offset="100%" stop-color="#64748b" />
+                </linearGradient>
+              </defs>
+
+              <!-- ===== ANIMATED CONNECTION WIRES (ATTACHED TO EXACT PI 4 PORTS!) ===== -->
+
+              <!-- 1. Wall Power -> Pi 4 USB-C Port (bottom-left at x=341, y=322) -->
+              <path id="wire-power" class="hw-wire lit" d="M 224 392 L 306 392 Q 341 392 341 358 L 341 322" stroke="#ef4444" />
+              <path class="hw-pulse" d="M 224 392 L 306 392 Q 341 392 341 358 L 341 322" stroke="#fca5a5" />
+
+              <!-- 2. Pi 4 GPIO Pins 2/4/6 (top-left of GPIO at x=352, y=118) -> 7" IPS Display (top-right) -->
+              <path id="wire-gpio" class="hw-wire lit" d="M 352 118 L 352 68 Q 352 46 376 46 L 680 46 Q 704 46 704 68 L 724 68" stroke="#f59e0b" />
+              <path class="hw-pulse" d="M 352 118 L 352 68 Q 352 46 376 46 L 680 46 Q 704 46 704 68 L 724 68" stroke="#fde047" />
+
+              <!-- 3. Pi 4 Micro-HDMI 0 (bottom at x=408, y=322) -> 7" IPS Display (top-right) -->
+              <path id="wire-hdmi" class="hw-wire lit" d="M 408 322 L 408 386 Q 408 408 432 408 L 650 408 Q 674 408 674 384 L 674 148 Q 674 128 694 128 L 724 128" stroke="#22d3ee" />
+              <path class="hw-pulse" d="M 408 322 L 408 386 Q 408 408 432 408 L 650 408 Q 674 408 674 384 L 674 148 Q 674 128 694 128 L 724 128" stroke="#a5f3fc" />
+
+              <!-- 4. Pi 4 USB 3.0 Port (right edge at x=638, y=216) -> USB Microphone (bottom-right) -->
+              <path id="wire-mic" class="hw-wire lit" d="M 724 378 L 700 378 Q 690 378 690 356 L 690 236 Q 690 216 668 216 L 638 216" stroke="#10b981" />
+              <path class="hw-pulse" d="M 724 378 L 700 378 Q 690 378 690 356 L 690 236 Q 690 216 668 216 L 638 216" stroke="#6ee7b7" />
+
+              <!-- 5. Pi 4 Silver Wi-Fi Shield (x=348, y=180) <-> Wi-Fi & Cloud AI (top-left) -->
+              <path id="wire-wifi" class="hw-wire lit" d="M 326 176 C 276 176, 272 86, 224 86" stroke="#a855f7" stroke-dasharray="7 6" />
+              <path class="hw-pulse" d="M 326 176 C 276 176, 272 86, 224 86" stroke="#e9d5ff" />
+
+              <!-- Clean Wire Callout Labels (Zero Overlap!) -->
+              <text x="526" y="36" text-anchor="middle" fill="#fde047" font-size="11.5" font-family="JetBrains Mono, monospace" font-weight="700">GPIO 5V/GND Red &amp; Black Bridge</text>
+              <text x="536" y="428" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-family="JetBrains Mono, monospace" font-weight="700">Micro-HDMI 0 (Video + Stereo Audio)</text>
+              <text x="276" y="412" text-anchor="middle" fill="#fca5a5" font-size="11" font-family="JetBrains Mono, monospace" font-weight="700">5V 3A USB-C</text>
+              <text x="278" y="96" text-anchor="middle" fill="#d8b4fe" font-size="11" font-family="JetBrains Mono, monospace" font-weight="700">Wi-Fi 5GHz</text>
+              <text x="708" y="294" text-anchor="start" fill="#6ee7b7" font-size="11" font-family="JetBrains Mono, monospace" font-weight="700">USB 3.0</text>
+              <text x="708" y="309" text-anchor="start" fill="#6ee7b7" font-size="10.5" font-family="JetBrains Mono, monospace">Audio In</text>
+
+              <!-- ===== CENTER: ACCURATE ILLUSTRATED RASPBERRY PI 4 MODEL B ===== -->
+              <g class="hw-node-g selected" data-hw="pi">
+                <!-- MicroSD Card peeking out left edge -->
+                <rect x="284" y="204" width="22" height="34" rx="3" fill="#1e293b" stroke="#64748b" stroke-width="1.5" />
+                <text x="294" y="224" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="JetBrains Mono, monospace" font-weight="700">SD</text>
+
+                <!-- Main Green PCB -->
+                <rect class="hw-box" x="300" y="118" width="330" height="200" rx="14" fill="url(#pcbGrad)" stroke="#34d399" stroke-width="2.5" />
+
+                <!-- Subtle PCB copper traces -->
+                <path d="M 378 184 L 414 184 M 445 248 L 445 280 L 408 280 L 408 304 M 482 216 L 598 216 M 341 268 L 341 304" stroke="#22c55e" stroke-opacity="0.28" stroke-width="2" fill="none" />
+
+                <!-- 4 Golden Mounting Holes -->
+                <circle cx="316" cy="134" r="6" fill="#060914" stroke="#facc15" stroke-width="2.2" />
+                <circle cx="578" cy="134" r="6" fill="#060914" stroke="#facc15" stroke-width="2.2" />
+                <circle cx="316" cy="302" r="6" fill="#060914" stroke="#facc15" stroke-width="2.2" />
+                <circle cx="578" cy="302" r="6" fill="#060914" stroke="#facc15" stroke-width="2.2" />
+
+                <!-- 40-Pin GPIO Header (Top Edge) -->
+                <rect x="334" y="122" width="226" height="20" rx="3" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+                <!-- Active Red/Black 5V+GND Jumper Cap on Pins 2, 4, 6 -->
+                <rect x="337" y="120" width="30" height="12" rx="2" fill="#dc2626" stroke="#fde047" stroke-width="1.4" />
+                <!-- Gold GPIO pin dots -->
+                <g fill="#facc15">
+                  <circle cx="343" cy="136" r="1.8" /><circle cx="354" cy="136" r="1.8" /><circle cx="365" cy="136" r="1.8" />
+                  <circle cx="376" cy="128" r="1.8" /><circle cx="376" cy="136" r="1.8" />
+                  <circle cx="387" cy="128" r="1.8" /><circle cx="387" cy="136" r="1.8" />
+                  <circle cx="398" cy="128" r="1.8" /><circle cx="398" cy="136" r="1.8" />
+                  <circle cx="409" cy="128" r="1.8" /><circle cx="409" cy="136" r="1.8" />
+                  <circle cx="420" cy="128" r="1.8" /><circle cx="420" cy="136" r="1.8" />
+                  <circle cx="431" cy="128" r="1.8" /><circle cx="431" cy="136" r="1.8" />
+                  <circle cx="442" cy="128" r="1.8" /><circle cx="442" cy="136" r="1.8" />
+                  <circle cx="453" cy="128" r="1.8" /><circle cx="453" cy="136" r="1.8" />
+                  <circle cx="464" cy="128" r="1.8" /><circle cx="464" cy="136" r="1.8" />
+                  <circle cx="475" cy="128" r="1.8" /><circle cx="475" cy="136" r="1.8" />
+                  <circle cx="486" cy="128" r="1.8" /><circle cx="486" cy="136" r="1.8" />
+                  <circle cx="497" cy="128" r="1.8" /><circle cx="497" cy="136" r="1.8" />
+                  <circle cx="508" cy="128" r="1.8" /><circle cx="508" cy="136" r="1.8" />
+                  <circle cx="519" cy="128" r="1.8" /><circle cx="519" cy="136" r="1.8" />
+                  <circle cx="530" cy="128" r="1.8" /><circle cx="530" cy="136" r="1.8" />
+                  <circle cx="541" cy="128" r="1.8" /><circle cx="541" cy="136" r="1.8" />
+                  <circle cx="552" cy="128" r="1.8" /><circle cx="552" cy="136" r="1.8" />
+                </g>
+                <text x="447" y="153" text-anchor="middle" fill="#bbf7d0" font-size="8.5" font-family="JetBrains Mono, monospace" font-weight="700">40-PIN GPIO HEADER</text>
+
+                <!-- Silver Wi-Fi / Bluetooth RF Shield (Upper-Left of PCB) -->
+                <rect x="326" y="160" width="52" height="44" rx="5" fill="url(#metalGrad)" stroke="#e2e8f0" stroke-width="1.2" />
+                <text x="352" y="180" text-anchor="middle" fill="#0f172a" font-size="9" font-family="JetBrains Mono, monospace" font-weight="800">Wi-Fi</text>
+                <text x="352" y="192" text-anchor="middle" fill="#334155" font-size="7.5" font-family="JetBrains Mono, monospace" font-weight="700">BT 5.0</text>
+
+                <!-- Broadcom Quad-Core SoC (Center Silver CPU) -->
+                <rect x="412" y="182" width="66" height="66" rx="6" fill="url(#cpuGrad)" stroke="#f8fafc" stroke-width="1.4" />
+                <text x="445" y="211" text-anchor="middle" fill="#0f172a" font-size="10" font-family="Space Grotesk, sans-serif" font-weight="800">CPU</text>
+                <text x="445" y="224" text-anchor="middle" fill="#1e293b" font-size="8" font-family="JetBrains Mono, monospace" font-weight="700">Quad-Core</text>
+                <text x="445" y="236" text-anchor="middle" fill="#1e293b" font-size="7" font-family="JetBrains Mono, monospace">BCM2711</text>
+
+                <!-- Black LPDDR4 RAM Chip -->
+                <rect x="492" y="188" width="38" height="54" rx="4" fill="#0f172a" stroke="#475569" stroke-width="1.2" />
+                <text x="511" y="218" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="JetBrains Mono, monospace" font-weight="700">RAM</text>
+
+                <!-- USB Controller IC -->
+                <rect x="546" y="222" width="26" height="26" rx="3" fill="#0f172a" stroke="#475569" stroke-width="1" />
+
+                <!-- Board Silkscreen Title -->
+                <text x="445" y="274" text-anchor="middle" fill="#ecfdf5" font-size="12.5" font-family="Space Grotesk, sans-serif" font-weight="800">Raspberry Pi 4 Model B</text>
+
+                <!-- ===== RIGHT EDGE PORTS (EXACT PI 4 ORDER: LAN, USB 3.0, USB 2.0) ===== -->
+                <!-- Gigabit Ethernet -->
+                <rect x="594" y="138" width="44" height="44" rx="4" fill="url(#metalGrad)" stroke="#e2e8f0" stroke-width="1.2" />
+                <text x="616" y="163" text-anchor="middle" fill="#0f172a" font-size="8.5" font-family="JetBrains Mono, monospace" font-weight="800">LAN</text>
+
+                <!-- USB 3.0 (Iconic Blue Accent!) -->
+                <rect x="598" y="194" width="40" height="44" rx="4" fill="url(#metalGrad)" stroke="#38bdf8" stroke-width="1.8" />
+                <rect x="631" y="200" width="6" height="32" rx="1.5" fill="#2563eb" />
+                <text x="615" y="214" text-anchor="middle" fill="#0f172a" font-size="8" font-family="JetBrains Mono, monospace" font-weight="800">USB</text>
+                <text x="615" y="225" text-anchor="middle" fill="#1d4ed8" font-size="8" font-family="JetBrains Mono, monospace" font-weight="800">3.0</text>
+
+                <!-- USB 2.0 -->
+                <rect x="598" y="250" width="40" height="44" rx="4" fill="url(#metalGrad)" stroke="#cbd5e1" stroke-width="1.2" />
+                <rect x="631" y="256" width="6" height="32" rx="1.5" fill="#1e293b" />
+                <text x="615" y="270" text-anchor="middle" fill="#0f172a" font-size="8" font-family="JetBrains Mono, monospace" font-weight="800">USB</text>
+                <text x="615" y="281" text-anchor="middle" fill="#334155" font-size="8" font-family="JetBrains Mono, monospace" font-weight="800">2.0</text>
+
+                <!-- ===== BOTTOM EDGE PORTS (EXACT PI 4 ORDER: USB-C, HDMI0, HDMI1, 3.5MM) ===== -->
+                <!-- USB-C Power -->
+                <rect x="325" y="302" width="32" height="22" rx="4" fill="url(#metalGrad)" stroke="#ef4444" stroke-width="1.8" />
+                <text x="341" y="297" text-anchor="middle" fill="#fca5a5" font-size="8.5" font-family="JetBrains Mono, monospace" font-weight="700">USB-C</text>
+
+                <!-- Micro-HDMI 0 (Active!) -->
+                <rect x="392" y="302" width="32" height="22" rx="3" fill="url(#metalGrad)" stroke="#22d3ee" stroke-width="1.8" />
+                <text x="408" y="297" text-anchor="middle" fill="#7dd3fc" font-size="8.5" font-family="JetBrains Mono, monospace" font-weight="700">HDMI 0</text>
+
+                <!-- Micro-HDMI 1 -->
+                <rect x="446" y="302" width="32" height="22" rx="3" fill="url(#metalGrad)" stroke="#94a3b8" stroke-width="1.1" />
+                <text x="462" y="297" text-anchor="middle" fill="#bbf7d0" font-size="8" font-family="JetBrains Mono, monospace">HDMI 1</text>
+
+                <!-- 3.5mm Audio Jack -->
+                <rect x="508" y="298" width="28" height="26" rx="4" fill="#0f172a" stroke="#64748b" stroke-width="1.2" />
+                <text x="522" y="293" text-anchor="middle" fill="#bbf7d0" font-size="8" font-family="JetBrains Mono, monospace">3.5mm</text>
+              </g>
+
+              <!-- ===== NODE 1 (TOP-LEFT): WI-FI & CLOUD AI ===== -->
+              <g class="hw-node-g" data-hw="wifi">
+                <rect class="hw-box" x="18" y="24" width="206" height="122" rx="18" fill="#17122b" stroke="#a855f7" stroke-width="2" />
+                <g transform="translate(121, 58)" stroke="#d8b4fe" stroke-width="2.4" fill="none" stroke-linecap="round">
+                  <path d="M -22 -4 A 30 30 0 0 1 22 -4" />
+                  <path d="M -14 4 A 19 19 0 0 1 14 4" />
+                  <circle cx="0" cy="12" r="3" fill="#d8b4fe" stroke="none" />
+                </g>
+                <text x="121" y="96" text-anchor="middle" fill="#fff" font-size="14" font-family="Space Grotesk, sans-serif" font-weight="800">Wi-Fi &amp; Cloud AI</text>
+                <text x="121" y="114" text-anchor="middle" fill="#d8b4fe" font-size="10.5" font-family="JetBrains Mono, monospace">Laptop SSH + Cloud</text>
+                <text x="121" y="131" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="Inter, sans-serif">Wit.ai • Gemini • ElevenLabs</text>
+              </g>
+
+              <!-- ===== NODE 2 (BOTTOM-LEFT): WALL POWER ===== -->
+              <g class="hw-node-g" data-hw="power">
+                <rect class="hw-box" x="18" y="330" width="206" height="114" rx="18" fill="#21121a" stroke="#ef4444" stroke-width="2" />
+                <g transform="translate(121, 366)" stroke="#fca5a5" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="-15" y="-12" width="30" height="22" rx="5" fill="rgba(239,68,68,0.2)" />
+                  <path d="M -2 -8 L -6 1 L 1 1 L -2 8 L 6 -2 L -1 -2 Z" fill="#fde047" stroke="none" />
+                </g>
+                <text x="121" y="402" text-anchor="middle" fill="#fff" font-size="14" font-family="Space Grotesk, sans-serif" font-weight="800">Wall Power</text>
+                <text x="121" y="421" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-family="JetBrains Mono, monospace">5V • 3 Amp USB-C</text>
+              </g>
+
+              <!-- ===== NODE 3 (TOP-RIGHT): 7" IPS DISPLAY & STEREO SPEAKERS ===== -->
+              <g class="hw-node-g" data-hw="screen">
+                <rect class="hw-box" x="724" y="24" width="218" height="138" rx="18" fill="#12182d" stroke="#22d3ee" stroke-width="2" />
+                <!-- Mini BOBBY-DEX screen graphic -->
+                <rect x="789" y="40" width="88" height="52" rx="8" fill="#060914" stroke="#dc2626" stroke-width="2.4" />
+                <rect x="811" y="54" width="14" height="16" rx="4" fill="#22d3ee" />
+                <rect x="841" y="54" width="14" height="16" rx="4" fill="#22d3ee" />
+                <line x1="816" y1="80" x2="850" y2="80" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+                <text x="833" y="114" text-anchor="middle" fill="#fff" font-size="14" font-family="Space Grotesk, sans-serif" font-weight="800">7" IPS Display</text>
+                <text x="833" y="132" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-family="JetBrains Mono, monospace">1024×600 + Speakers</text>
+                <text x="833" y="149" text-anchor="middle" fill="#fde047" font-size="10" font-family="Inter, sans-serif">BOBBY-DEX OS + Audio Out</text>
+              </g>
+
+              <!-- ===== NODE 4 (BOTTOM-RIGHT): USB MICROPHONE ===== -->
+              <g class="hw-node-g" data-hw="mic">
+                <rect class="hw-box" x="724" y="322" width="218" height="120" rx="18" fill="#0e2022" stroke="#10b981" stroke-width="2" />
+                <g transform="translate(833, 358)" stroke="#6ee7b7" stroke-width="2.3" fill="none" stroke-linecap="round">
+                  <rect x="-7" y="-16" width="14" height="22" rx="7" fill="rgba(16,185,129,0.22)" />
+                  <path d="M -13 -2 A 13 13 0 0 0 13 -2" />
+                  <line x1="0" y1="11" x2="0" y2="17" />
+                  <line x1="-8" y1="17" x2="8" y2="17" />
+                </g>
+                <text x="833" y="400" text-anchor="middle" fill="#fff" font-size="14" font-family="Space Grotesk, sans-serif" font-weight="800">USB Microphone</text>
+                <text x="833" y="419" text-anchor="middle" fill="#6ee7b7" font-size="10.5" font-family="JetBrains Mono, monospace">16 kHz Voice Input</text>
+              </g>
+            </svg>
+            </div>
+
+            <div class="hw-detail-panel" id="hwDetailPanel">
+              <div>
+                <div class="hw-detail-head">
+                  <div class="hw-detail-title" id="hwDetailTitle">Raspberry Pi 4 — The Command Center</div>
+                  <button class="speak-btn" data-speak-target="hw-detail" type="button" title="Read this hardware explanation">🔊</button>
+                </div>
+                <div class="hw-detail-body" id="hwDetailBody" data-narrate-text>Your Raspberry Pi 4 sits right in the middle of everything! It receives 5V power from the wall, listens to your USB microphone, sends video and audio to the 7-inch screen, and talks to both our MacBook and cloud AI over Wi-Fi.</div>
+              </div>
+
+              <div id="realPhotoBox" class="real-photo-box">
+                <img src="/assets/my-pi-hardware.png" alt="Our actual Raspberry Pi 4 mounted on the 7-inch IPS screen" />
+                <div style="font-size:0.78rem; color:var(--text-dim); margin-top:4px;">
+                  Real board: top red/black GPIO power bridge, bottom micro-HDMI ribbon, and twin stereo speakers!
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 4: HOW YOUR VOICE TRAVELS (5-STAGE PIPELINE)    -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="4">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker violet">SLIDE 04 OF 15 // AI ARCHITECTURE</div>
+            <h1>The 2-Second Journey of "Hey Bobby"</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(59, 130, 246, 0.38);">
+            <img src="/assets/pokemon/lucario.png" alt="Lucario" />
+            <span class="poke-caption">Lucario • Aura Signal</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Ever wonder what happens in the two seconds after you say Hey Siri or Hey Bobby? Press the simulate button below to watch a single voice command sprint through all five stages of Bobby's pipeline!
+          </div>
+        </div>
+
+        <div class="action-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+            <strong style="font-family:var(--font-display); font-size:1.05rem;">Click any stage or launch a live signal pulse</strong>
+            <button id="simPipelineBtn" class="btn btn-primary btn-sm" type="button">▶ Watch "Hey Bobby" Travel!</button>
+          </div>
+
+          <div class="pipeline-grid" id="pipelineGrid">
+            <div class="pipe-node selected" data-stage="0" style="--node-color: #22d3ee;"><div class="pipe-step">STAGE 1</div><div class="pipe-icon">👂</div><div class="pipe-title">Wake Word</div><div class="pipe-sub">Offline on Pi</div></div>
+            <div class="pipe-node" data-stage="1" style="--node-color: #10b981;"><div class="pipe-step">STAGE 2</div><div class="pipe-icon">🎙️</div><div class="pipe-title">Wit.ai Ears</div><div class="pipe-sub">Voice → Text</div></div>
+            <div class="pipe-node" data-stage="2" style="--node-color: #f59e0b;"><div class="pipe-step">STAGE 3</div><div class="pipe-icon">🧠</div><div class="pipe-title">Gemini Brain</div><div class="pipe-sub">Thinks &amp; Plans</div></div>
+            <div class="pipe-node" data-stage="3" style="--node-color: #a855f7;"><div class="pipe-step">STAGE 4</div><div class="pipe-icon">🗣️</div><div class="pipe-title">ElevenLabs</div><div class="pipe-sub">Silly Voice</div></div>
+            <div class="pipe-node" data-stage="4" style="--node-color: #f43f5e;"><div class="pipe-step">STAGE 5</div><div class="pipe-icon">📟</div><div class="pipe-title">BOBBY-DEX</div><div class="pipe-sub">Summary Card</div></div>
+          </div>
+
+          <div class="hw-detail-panel" id="pipeDetail" style="margin-top:12px;">
+            <div>
+              <div class="hw-detail-title" id="pipeDetailTitle">1. Offline Wake Word (openWakeWord)</div>
+              <div class="hw-detail-body" id="pipeDetailBody" data-narrate-text>A tiny neural network runs right on the Raspberry Pi's CPU listening in 80-millisecond slices. Nothing ever leaves your room until it hears "Hey Bobby"!</div>
+            </div>
+            <button class="speak-btn" data-speak-target="pipe-detail" type="button" title="Read stage out loud">🔊</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 5: WI-FI & SSH REMOTE BRIDGE                    -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="5">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker emerald">SLIDE 05 OF 15 // NETWORKING</div>
+            <h1>Beaming Code Over Wi-Fi with SSH</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(16, 185, 129, 0.35);">
+            <img src="/assets/pokemon/magnezone.png" alt="Magnezone" />
+            <span class="poke-caption">Magnezone • Wireless Link</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Time to connect our laptop to your Raspberry Pi over home Wi-Fi! Using a secure tunnel called SSH, our laptop can check Bobby's temperature, inspect his USB mic, and beam new Python code without plugging in a keyboard.
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #22d3ee;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">🏠</div>
+              <button class="speak-btn" data-speak-target="card" type="button">🔊</button>
+            </div>
+            <h3>What is an IP Address?</h3>
+            <p class="info-card-text" data-narrate-text>Every device on your home Wi-Fi gets its own digital street address—like 192.168.86.34—so your router knows which packets belong to your Pi instead of your TV or phone.</p>
+          </div>
+
+          <div class="info-card" style="--card-accent: #10b981;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">🔐</div>
+              <button class="speak-btn" data-speak-target="card" type="button">🔊</button>
+            </div>
+            <h3>What is SSH?</h3>
+            <p class="info-card-text" data-narrate-text>SSH stands for Secure Shell. It opens an encrypted secret tunnel between your laptop and the Raspberry Pi so we can run commands and upload files over Wi-Fi safely.</p>
+          </div>
+        </div>
+
+        <div class="action-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div>
+              <h3>Hands-On: Scan Your Raspberry Pi</h3>
+              <p style="margin-bottom:0;">Make sure your Pi IP and password are entered (click the Pi status pill top-right anytime), then hit Scan!</p>
+            </div>
+            <div class="btn-row">
+              <button id="openSshFromSlideBtn" class="btn btn-ghost btn-sm" type="button">Edit Pi IP / Login</button>
+              <button id="scanPiCardBtn" class="btn btn-emerald" type="button">⚡ Connect &amp; Scan Pi Now</button>
+            </div>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="stat-tile"><div class="stat-label">Pi Host / CPU</div><div class="stat-val" id="telHost">—</div></div>
+            <div class="stat-tile"><div class="stat-label">CPU Temp</div><div class="stat-val" id="telTemp">—</div></div>
+            <div class="stat-tile"><div class="stat-label">USB Microphone</div><div class="stat-val" id="telMic">—</div></div>
+            <div class="stat-tile"><div class="stat-label">Wake Model</div><div class="stat-val" id="telWake">—</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 6: SOUND, DRIVERS & HARDWARE TEST               -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="6">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker">SLIDE 06 OF 15 // DIGITAL AUDIO</div>
+            <h1>How Computers Hear &amp; Speak Sound</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.4);">
+            <img src="/assets/pokemon/noivern.png" alt="Noivern" />
+            <span class="poke-caption">Noivern • Soundwaves</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Sound is just invisible ripples vibrating through the air! Let's see how your USB microphone slices those ripples into sixteen thousand numbers every second, then install Linux's audio drivers on your Pi and test the speakers!
+          </div>
+        </div>
+
+        <div class="wave-canvas-box">
+          <canvas id="soundWaveCanvas" width="900" height="110"></canvas>
+          <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:0.74rem; color:var(--text-dim); padding-top:4px;">
+            <span>ANALOG VOICE WAVE → DIGITAL SAMPLES (16,000 Hz)</span>
+            <span>EACH DOT = 1 NUMBER PYTHON CAN READ</span>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #22d3ee;">
+            <div class="info-card-top">
+              <div class="card-icon-badge">🎛️</div>
+              <button class="speak-btn" data-speak-target="card" type="button">🔊</button>
+            </div>
+            <h3>Linux Audio Drivers (ALSA + PortAudio)</h3>
+            <p class="info-card-text" data-narrate-text>Drivers act like translators between software and hardware. Installing PortAudio and ALSA teaches Python how to listen to your USB microphone and blast sound out of your HDMI speakers.</p>
+          </div>
+
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>Hands-On: Install Drivers &amp; Test Audio</h3>
+            <p>Install the Linux audio packages on your Pi, then play a futuristic chime on the 7-inch speakers and test your USB mic!</p>
+            <div class="btn-row">
+              <button class="btn btn-emerald" data-deploy="hardware" type="button">1. Install Audio Drivers on Pi</button>
+              <button class="btn btn-ghost btn-sm" data-sync-and-test="test-speaker" type="button">🔊 Play Pi Chime</button>
+              <button class="btn btn-ghost btn-sm" data-sync-and-test="test-mic" type="button">🎙️ 3s Mic Test</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 7: PYTHON TOOLKIT & VIRTUAL ENVIRONMENT         -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="7">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker violet">SLIDE 07 OF 15 // PYTHON TOOLKIT</div>
+            <h1>Packing Bobby's Python Backpack</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(244, 63, 94, 0.38);">
+            <img src="/assets/pokemon/porygon-z.png" alt="Porygon-Z" />
+            <span class="poke-caption">Porygon-Z • Code Core</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Real software engineers never dump libraries randomly onto a computer. We build a clean Python virtual environment—kind of like a dedicated Pokéball backpack holding just the exact AI tools Bobby needs!
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #22d3ee;">
+            <div class="info-card-top"><div class="card-icon-badge">📦</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>openwakeword &amp; onnxruntime</h3>
+            <p class="info-card-text" data-narrate-text>Runs tiny offline neural networks right on the Raspberry Pi so Bobby can recognize his wake word with super-low lag.</p>
+          </div>
+          <div class="info-card" style="--card-accent: #10b981;">
+            <div class="info-card-top"><div class="card-icon-badge">🌊</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>sounddevice &amp; numpy</h3>
+            <p class="info-card-text" data-narrate-text>Captures live microphone audio, measures volume for Bobby's equalizer bars, and plays crystal-clear ElevenLabs speech.</p>
+          </div>
+          <div class="info-card" style="--card-accent: #f59e0b;">
+            <div class="info-card-top"><div class="card-icon-badge">✨</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>google-genai &amp; requests</h3>
+            <p class="info-card-text" data-narrate-text>Connects Bobby securely over the internet to Gemini's reasoning brain, Wit.ai's speech recognizer, and ElevenLabs voices.</p>
+          </div>
+        </div>
+
+        <div class="action-card">
+          <h3>Hands-On: Build Bobby's Python Environment</h3>
+          <p>Click below to create <code>~/bobby/venv</code> on your Pi, install all Python AI libraries, and download starter wake-word models (~2–4 minutes; watch the live progress stream below!).</p>
+          <button class="btn btn-primary" data-deploy="venv" type="button">📦 Build Python AI Environment on Pi</button>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 8: CLOUD KEYS VAULT & .ENV SECURITY             -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="8">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker amber">SLIDE 08 OF 15 // APIs &amp; SECURITY</div>
+            <h1>The Secret Vault: API Keys &amp; .env</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.42);">
+            <img src="/assets/pokemon/mewtwo.png" alt="Mewtwo" />
+            <span class="poke-caption">Mewtwo • Cloud Power</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Think of API keys like VIP keycards that unlock cloud supercomputers. Instead of typing secrets directly into Python code where someone could accidentally share them, pros lock them inside a hidden dot-env file!
+          </div>
+        </div>
+
+        <div class="action-card">
+          <div class="grid-2">
+            <div class="field">
+              <label for="geminiKey"><span>Gemini API Key</span><a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--cyan);">Get key ↗</a></label>
+              <input id="geminiKey" type="password" placeholder="AIza..." />
+            </div>
+            <div class="field">
+              <label for="geminiModel"><span>Gemini Model</span></label>
+              <select id="geminiModel">
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended • Fast)</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash (Smart &amp; Fast)</option>
+                <option value="gemini-3.5-pro">gemini-3.5-pro (Extra Smart)</option>
+                <option value="custom">Custom Model ID...</option>
+              </select>
+              <input id="geminiModelCustom" type="text" placeholder="Custom Gemini model ID" style="margin-top:8px; display:none;" />
+            </div>
+            <div class="field">
+              <label for="witToken"><span>Wit.ai Server Access Token</span><a href="https://wit.ai/apps" target="_blank" style="color:var(--cyan);">Wit.ai ↗</a></label>
+              <input id="witToken" type="password" placeholder="Wit.ai Server Token" />
+            </div>
+            <div class="field">
+              <label for="elevenKey"><span>ElevenLabs API Key (also powers this deck's narrator!)</span><a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" style="color:var(--cyan);">Keys ↗</a></label>
+              <input id="elevenKey" type="password" placeholder="sk_..." />
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="elevenVoiceId"><span>ElevenLabs Voice ID</span></label>
+              <div class="btn-row">
+                <input id="elevenVoiceId" style="flex:1; min-width:220px;" value="JBFqnCBsd6RMkjVDRZzb" />
+                <button id="fetchVoicesBtn" class="btn btn-ghost btn-sm" type="button">Fetch My ElevenLabs Voices</button>
+              </div>
+              <select id="voicePicker" style="margin-top:10px; display:none;"></select>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:18px;">
+            <button class="btn btn-emerald" data-deploy="code" type="button">💾 Save Keys &amp; Sync Code to Pi</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 9: GIVING BOBBY EARS (WIT.AI SPEECH-TO-TEXT)    -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="9">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker emerald">SLIDE 09 OF 15 // SPEECH RECOGNITION</div>
+            <h1>Giving Bobby Ears with Wit.ai</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(16, 185, 129, 0.38);">
+            <img src="/assets/pokemon/lucario.png" alt="Lucario" />
+            <span class="poke-caption">Lucario • Voice Decoder</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Language models like Gemini read text—not raw audio waves! So as soon as you finish speaking, Bobby detects the brief pause of silence, packages your voice into a WAV audio clip, and sends it to Wit.ai to turn sound into English words.
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #10b981;">
+            <div class="info-card-top"><div class="card-icon-badge">🤫</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>How Does Bobby Know When You Stop Talking?</h3>
+            <p class="info-card-text" data-narrate-text>Our Python code measures the loudness of every 80-millisecond audio chunk using a math formula called RMS. When loudness drops below the threshold for about 1.3 seconds, Bobby stops recording automatically!</p>
+          </div>
+
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>Hands-On: Talk to Your Pi Right Now!</h3>
+            <p>Click the button below, wait for the prompt in the log drawer, and say a full sentence near your Pi's USB mic. Watch Wit.ai decode your exact words live!</p>
+            <button class="btn btn-emerald" data-deploy="test-wit" type="button">🎙️ Test Wit.ai Live on Pi (4s Speak)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 10: TEACHING BOBBY HIS NAME (OFFLINE WAKE WORD)  -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="10">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker amber">SLIDE 10 OF 15 // LOCAL NEURAL NET</div>
+            <h1>Teaching Bobby to Wake Up to His Name</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.42);">
+            <img src="/assets/pokemon/jolteon.png" alt="Jolteon" />
+            <span class="poke-caption">Jolteon • Instant Reflex</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Why doesn't Bobby send your room audio to the internet all day long? Privacy and speed! Instead, a tiny neural network under three hundred kilobytes listens right on your Pi's CPU—trained to recognize just one secret phrase!
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>Option A: Quick Starter Wake Word</h3>
+            <p>Pick a pre-trained wake word right now so we can test the full assistant immediately while our custom model trains.</p>
+            <div class="field" style="margin-bottom:12px;">
+              <label for="wakeModel">Built-In Wake Word</label>
+              <select id="wakeModel">
+                <option value="hey_jarvis">hey_jarvis (Super crisp &amp; reliable)</option>
+                <option value="alexa">alexa</option>
+                <option value="hey_mycroft">hey_mycroft</option>
+                <option value="hey_rhasspy">hey_rhasspy</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom:14px;">
+              <label for="wakeThreshold"><span>Sensitivity Threshold</span><span id="thresholdVal" style="font-family:var(--font-mono); color:var(--cyan);">0.50</span></label>
+              <input id="wakeThreshold" type="range" min="0.25" max="0.85" step="0.05" value="0.50" />
+            </div>
+            <button class="btn btn-primary" data-deploy="code" type="button">Apply &amp; Sync Wake Word</button>
+          </div>
+
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>Option B: Drop Custom <code>hey_bobby.onnx</code></h3>
+            <p>Generate a custom <strong>"hey bobby"</strong> model using <a href="https://github.com/dscripka/openWakeWord#training-new-models" target="_blank" style="color:var(--cyan);">openWakeWord's Colab trainer ↗</a>, then drop the <code>.onnx</code> file here to beam it straight to your Pi!</p>
+            <div id="onnxDropzone" class="dropzone" tabindex="0">
+              <strong style="font-family:var(--font-display); font-size:1rem;">Drop <code>hey_bobby.onnx</code> here (or click)</strong>
+              <div id="onnxStatus" style="font-size:0.84rem; color:var(--text-dim); margin-top:6px;">Bobby auto-detects this file on boot and switches to "Hey Bobby"!</div>
+              <input id="onnxInput" type="file" accept=".onnx" style="display:none;" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 11: BOBBY'S BRAIN (GEMINI LLM & STRUCTURED JSON)-->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="11">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker">SLIDE 11 OF 15 // AI REASONING CORE</div>
+            <h1>Inside Bobby's Super-Brain: Gemini</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(34, 211, 238, 0.42);">
+            <img src="/assets/pokemon/metagross.png" alt="Metagross" />
+            <span class="poke-caption">Metagross • Supercomputer</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Here's the coolest trick in our whole build! Gemini doesn't just write a text reply—we ask it to return structured JSON so in one single thought, Bobby speaks out loud, builds a Pokédex summary card, AND sets timers or homework quests!
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card" style="--card-accent: #22d3ee;">
+            <div class="info-card-top"><div class="card-icon-badge">🎭</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>System Instructions</h3>
+            <p class="info-card-text" data-narrate-text>Before your question even arrives, we hand Gemini a secret rulebook telling it who Bobby is, what homework you have due, and how short and punchy to keep his answers.</p>
+          </div>
+
+          <div class="info-card" style="--card-accent: #f59e0b;">
+            <div class="info-card-top"><div class="card-icon-badge">⚡</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
+            <h3>One Brain, Two Outputs</h3>
+            <p class="info-card-text" data-narrate-text>Voice is linear, while screens are scannable! So Gemini returns both a fun spoken paragraph for ElevenLabs AND two or three crisp bullet points for your 7-inch BOBBY-DEX screen.</p>
+          </div>
+        </div>
+
+        <div class="action-card">
+          <h3>Hands-On: Fire Up Gemini &amp; ElevenLabs on Your Pi</h3>
+          <p>Run quick live checks right on your Raspberry Pi to hear Bobby think with Gemini and speak through your 7-inch display's stereo speakers!</p>
+          <div class="btn-row">
+            <button class="btn btn-primary" data-deploy="test-gemini" type="button">🧠 Test Gemini Brain on Pi</button>
+            <button class="btn btn-hot" data-deploy="test-tts" type="button">🗣️ Test ElevenLabs Voice on Pi Speakers</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 12: LAUNCH DAY! BOBBY-DEX OS ON THE 7" SCREEN   -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="12">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker coral">SLIDE 12 OF 15 // LAUNCH SEQUENCE</div>
+            <h1>Launch BOBBY-DEX OS on Your 7" Screen!</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(244, 63, 94, 0.45);">
+            <img src="/assets/pokemon/charizard.png" alt="Charizard" />
+            <span class="poke-caption">Charizard • Liftoff!</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            It is launch time! Below is an interactive preview of BOBBY-DEX OS—our sleek Pokémon-themed 7-inch touchscreen interface. Sync all our files to the Pi, smash the Launch button, and watch Bobby come alive on your real screen!
+          </div>
+        </div>
+
+        <div class="action-card" style="margin-bottom:0; flex:1; display:flex; flex-direction:column; justify-content:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div class="btn-row">
+              <button class="btn btn-emerald btn-sm" data-deploy="code" type="button">1. Sync All Code to Pi</button>
+              <button class="btn btn-hot btn-sm" data-deploy="launch" type="button">2. 🚀 Launch BOBBY-DEX on Pi!</button>
+              <button class="btn btn-ghost btn-sm" data-deploy="logs" type="button">Read Logs</button>
+              <button class="btn btn-danger btn-sm" data-deploy="stop" type="button">Stop</button>
+            </div>
+            <div class="btn-row">
+              <button id="toggleCodeBtn" class="btn btn-ghost btn-sm" type="button">&lt;/&gt; Source Code</button>
+              <a class="btn btn-ghost btn-sm" href="/hud/" target="_blank">Full 1024×600 ↗</a>
+            </div>
+          </div>
+
+          <div class="hud-embed-shell">
+            <iframe id="hudPreviewFrame" src="/hud/" title="BOBBY-DEX OS Preview"></iframe>
+          </div>
+
+          <div id="codeDrawer" style="display:none; margin-top:12px;">
+            <div class="btn-row">
+              <button class="btn btn-ghost btn-sm" data-code-file="bobby_engine.py" type="button">bobby_engine.py</button>
+              <button class="btn btn-ghost btn-sm" data-code-file="bobby_server.py" type="button">bobby_server.py</button>
+              <button class="btn btn-ghost btn-sm" data-code-file="hud/hud.js" type="button">hud/hud.js</button>
+              <button class="btn btn-ghost btn-sm" data-code-file="test_helpers.py" type="button">test_helpers.py</button>
+            </div>
+            <pre id="codeViewer" class="code-viewer">Loading source...</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 13: SILLY VOICE & PERSONALITY LAB               -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="13">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker violet">SLIDE 13 OF 15 // CREATIVE PLAYGROUND</div>
+            <h1>Silly Voice &amp; Personality Studio</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.45);">
+            <img src="/assets/pokemon/ditto.png" alt="Ditto" />
+            <span class="poke-caption">Ditto • Transform!</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            You did it! Now for the best part—transform Bobby like Ditto into a rogue starship AI, a chaotic lab genius, or a cyber-pirate captain! Audition his new personality and silly voice right here, then hot-swap his brain straight onto the Pi!
+          </div>
+        </div>
+
+        <div class="grid-2" style="align-items: start;">
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>1. Pick a Character (or Invent Your Own)</h3>
+            <div class="preset-grid" id="presetGrid">
+              <button class="preset-chip selected" data-preset="classic" type="button"><div class="preset-chip-title">Classic Bobby</div><div class="preset-chip-sub">Sharp, witty sidekick</div></button>
+              <button class="preset-chip" data-preset="spaceship" type="button"><div class="preset-chip-title">Rogue Starship AI</div><div class="preset-chip-sub">Galactic co-pilot</div></button>
+              <button class="preset-chip" data-preset="scientist" type="button"><div class="preset-chip-title">Chaotic Lab Genius</div><div class="preset-chip-sub">Wild physics energy</div></button>
+              <button class="preset-chip" data-preset="pirate" type="button"><div class="preset-chip-title">Cyber-Pirate</div><div class="preset-chip-sub">Space treasure &amp; puns</div></button>
+              <button class="preset-chip" data-preset="esports" type="button"><div class="preset-chip-title">Hype Caster</div><div class="preset-chip-sub">World finals hype</div></button>
+            </div>
+            <div class="field">
+              <label for="persona">Bobby's Secret System Instructions (Sent to Gemini)</label>
+              <textarea id="persona" rows="3">You are Bobby, a sharp, funny, curious AI robot sidekick built by Myles and his Papa. Keep answers punchy (2 to 3 sentences) so they sound awesome spoken out loud!</textarea>
+            </div>
+          </div>
+
+          <div class="action-card" style="margin-bottom:0;">
+            <h3>2. Audition on Laptop &amp; Hot-Swap to Pi</h3>
+            <div class="btn-row" style="margin-bottom:10px;">
+              <input id="sandboxPrompt" style="flex:1; min-width:180px;" value="What would happen if gravity turned off for 10 seconds?" />
+            </div>
+            <div class="btn-row" style="margin-bottom:10px;">
+              <button id="testBrainBtn" class="btn btn-primary btn-sm" type="button">Ask Gemini</button>
+              <button id="previewVoiceBtn" class="btn btn-amber btn-sm" type="button">🔊 Hear Voice Here</button>
+            </div>
+            <div id="sandboxReply" class="reply-box"></div>
+            <audio id="voiceAudio" controls style="width:100%; margin-top:10px; display:none;"></audio>
+
+            <div class="btn-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+              <button id="hotSwapBtn" class="btn btn-hot" type="button">⚡ Hot-Swap Brain &amp; Restart Bobby on Pi</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 14: MYLES'S PROFILE & PERSONAL SYSTEM PROMPT    -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="14">
+        <div class="slide-hero">
+          <div>
+            <div class="kicker amber">SLIDE 14 OF 15 // PERSONALIZATION</div>
+            <h1>Teach Bobby All About Myles!</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.38);">
+            <img src="/assets/pokemon/eevee.png" alt="Eevee" />
+            <span class="poke-caption">Eevee • Custom Evolution</span>
+          </div>
+        </div>
+
+        <div class="intro-narration" data-intro-box>
+          <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
+          <div class="intro-text" data-narrate-text>
+            Make Bobby truly yours! Fill out your favorite stuff, your dislikes, and what kind of jokes make you laugh. We pack this profile into Bobby's system prompt so he remembers it on every single question you ever ask him!
+          </div>
+        </div>
+
+        <div class="grid-2 profile-grid">
+          <div class="action-card profile-left-card" style="margin-bottom:0;">
+            <h3>1. Myles's Likes, Dislikes &amp; Humor</h3>
+
+            <div class="field" style="margin-bottom:10px;">
+              <label>Stuff I Love (click to toggle + add your own!)</label>
+              <div class="tag-row" id="likeTags">
+                <button class="tag-chip selected" data-like="Pokémon" type="button">⚡ Pokémon</button>
+                <button class="tag-chip selected" data-like="Basketball" type="button">🏀 Basketball</button>
+                <button class="tag-chip selected" data-like="Video Games" type="button">🎮 Video Games</button>
+                <button class="tag-chip" data-like="Space & Rockets" type="button">🚀 Space</button>
+                <button class="tag-chip" data-like="Animals & Dinosaurs" type="button">🦖 Animals</button>
+                <button class="tag-chip" data-like="Coding & Tech" type="button">💻 Tech</button>
+              </div>
+              <input id="profileLikesExtra" placeholder="More likes (e.g. Pikachu, Minecraft, pizza, robotics...)" />
+            </div>
+
+            <div class="field" style="margin-bottom:10px;">
+              <label for="profileDislikes">Dislikes / Stuff Bobby Should Avoid</label>
+              <input id="profileDislikes" value="Super long boring lectures, spoilers, and cheesy baby talk" placeholder="What should Bobby avoid?" />
+            </div>
+
+            <div class="field" style="margin-bottom:10px;">
+              <label>Favorite Joke Style</label>
+              <div class="tag-row" id="jokeTags">
+                <button class="tag-chip selected" data-joke="Clean fart and bathroom jokes" type="button">💨 Clean Fart Jokes</button>
+                <button class="tag-chip selected" data-joke="Clever puns and one-liners" type="button">⚡ Clever Puns</button>
+                <button class="tag-chip" data-joke="Pokémon & gaming references" type="button">🎮 Gaming Jokes</button>
+                <button class="tag-chip" data-joke="Goofy sci-fi robot humor" type="button">🤖 Robot Sarcasm</button>
+              </div>
+            </div>
+
+            <div class="field profile-notes-field">
+              <label for="profileNotes">Extra Rules for Bobby</label>
+              <textarea id="profileNotes">My name is Myles and I call my dad Papa. Talk to me like a cool 12-year-old inventor!</textarea>
+            </div>
+          </div>
+
+          <div class="action-card" style="margin-bottom:0; display:flex; flex-direction:column; min-height:0;">
+            <h3>2. Live System Prompt Sent With Every Request</h3>
+            <p style="margin-bottom:8px;">This profile automatically attaches to Bobby's brain on your Pi AND inside the Mini App Studio:</p>
+            <div id="profilePreviewBox" class="prompt-preview-box"></div>
+            <div class="btn-row" style="margin-top:auto;">
+              <button id="saveProfilePiBtn" class="btn btn-emerald" type="button">💾 Save Profile &amp; Restart Bobby on Pi</button>
+              <button id="testProfileBtn" class="btn btn-primary btn-sm" type="button">🧪 Test How Bobby Knows Me</button>
+            </div>
+            <div id="profileTestReply" class="reply-box" style="margin-top:10px; font-size:0.88rem; padding:10px 12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- SLIDE 15: BOBBY-DEX MINI APP STUDIO (GEMINI DEV IDE!) -->
+      <!-- ===================================================== -->
+      <section class="slide" data-index="15">
+        <div class="slide-hero" style="margin-bottom:8px;">
+          <div>
+            <div class="kicker violet" style="margin-bottom:4px;">SLIDE 15 OF 15 // MYLES'S MINI DEV STUDIO</div>
+            <h1>BOBBY-DEX Custom Card &amp; App Studio</h1>
+          </div>
+          <div class="poke-buddy" style="--poke-glow: rgba(244, 114, 182, 0.42);">
+            <img src="/assets/pokemon/mew.png" alt="Mew" />
+            <span class="poke-caption">Mew • Infinite Apps</span>
+          </div>
+        </div>
+
+        <div class="studio-grid">
+          <!-- LEFT PANE: REAL LIVE BOBBY-DEX ASSISTANT UI IFRAME -->
+          <div class="studio-pane">
+            <div class="studio-bar">
+              <div class="btn-row" style="gap:5px;">
+                <button class="btn btn-ghost btn-sm" data-hud-page="0" type="button">Home</button>
+                <button class="btn btn-ghost btn-sm" data-hud-page="1" type="button">Quests</button>
+                <button class="btn btn-ghost btn-sm" data-hud-page="2" type="button">Alarms</button>
+                <button class="btn btn-primary btn-sm" data-hud-page="3" type="button">★ My Apps</button>
+              </div>
+              <div class="btn-row" style="gap:6px;">
+                <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">🔄</button>
+                <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push Apps to Pi</button>
+              </div>
+            </div>
+
+            <div id="studioIframeStage" class="studio-iframe-stage">
+              <div id="studioIframeScaler" class="studio-iframe-scaler">
+                <iframe id="studioHudFrame" src="/hud/?page=3" title="Live BOBBY-DEX Assistant UI"></iframe>
+              </div>
+            </div>
+
+            <div id="installedAppsBar" class="installed-apps-bar"></div>
+          </div>
+
+          <!-- RIGHT PANE: PERSISTENT GEMINI DEV CHAT (LIKE GEMINI.GOOGLE.COM) -->
+          <div class="studio-pane">
+            <div class="studio-bar">
+              <select id="studioSessionSelect" class="session-select" title="Switch or resume a saved build session"></select>
+              <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button">+ New</button>
+              <button id="deleteSessionBtn" class="btn btn-danger btn-sm" type="button" title="Delete current session">🗑</button>
+            </div>
+
+            <div id="studioChatStream" class="chat-stream"></div>
+
+            <form id="studioChatForm" class="chat-composer">
+              <textarea id="studioPromptInput" placeholder="Ask Gemini to build or tweak a card (e.g. 'Build a basketball shot tracker with a high score!')..."></textarea>
+              <button id="studioSendBtn" class="btn btn-hot btn-sm" type="submit">Send ✨</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOOTER NAVIGATION -->
+      <div class="nav-footer">
+        <button id="prevSlideBtn" class="btn btn-ghost" type="button">← Previous Slide</button>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+          <span id="slideCounter" style="font-family:var(--font-mono); font-size:0.84rem; color:var(--text-faint);">SLIDE 1 OF 15</span>
+          <span class="kbd-hint"><kbd>←</kbd><kbd>→</kbd> Next/Prev Card &amp; Slide • <kbd>Space</kbd> Replay • <kbd>Esc</kbd> Stop</span>
+        </div>
+        <button id="nextSlideBtn" class="btn btn-primary" type="button">Next Slide →</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- COLLAPSIBLE LIVE PI TERMINAL DRAWER (Starts collapsed for clean slides; auto-opens on deploy/test!) -->
+  <section class="console-drawer collapsed" id="consoleDrawer">
+    <div class="console-header">
+      <div class="console-title">
+        <span id="consolePulse" class="pulse-dot"></span>
+        <span>LIVE PI TERMINAL STREAM</span>
+        <span id="consoleStatus" style="color:var(--cyan); font-weight:500;">Ready</span>
+      </div>
+      <div class="btn-row">
+        <button id="toggleSizeBtn" class="btn btn-ghost btn-sm" type="button">Expand</button>
+        <button id="collapseConsoleBtn" class="btn btn-ghost btn-sm" type="button">Show</button>
+        <button id="clearConsoleBtn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+      </div>
+    </div>
+    <div class="console-body" id="consoleBody">
+      <div class="log-line log-status">Mission Control ready. Live Pi SSH output streams here whenever you run a test or deploy step.</div>
+    </div>
+  </section>
+
+  <script src="/app.js"></script>
+</body>
+</html>

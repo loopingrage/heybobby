@@ -1,0 +1,1803 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // --- State ---
+  let currentSlide = 1; // Starts on Slide 1 (Opening Cartoon!); Slide 0 is Dad Prep via top bar
+  let authMode = localStorage.getItem('bobby_authMode') || 'pass';
+  let autoNarrate = localStorage.getItem('bobby_autoNarrate') !== '0';
+  let completedSlides = new Set(JSON.parse(localStorage.getItem('bobby_done_v2') || '[]'));
+  let piSourceCache = null;
+  let lastSandboxReply = '';
+
+  // Active ElevenLabs narrator playback state
+  let narratorAudio = null;
+  let narratorRaf = null;
+  let activeSpeakBtn = null;
+  let activeSpeakBox = null;
+  let activeTextEl = null;
+  let activeOriginalText = '';
+
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const stepBtns = Array.from(document.querySelectorAll('#sidebarNav .step-btn'));
+
+  // --- Persist Form Fields (Preserves existing localStorage keys!) ---
+  const persistFields = [
+    'sshHost',
+    'sshUser',
+    'sshKeyPath',
+    'geminiKey',
+    'geminiModel',
+    'geminiModelCustom',
+    'witToken',
+    'elevenKey',
+    'elevenVoiceId',
+    'wakeModel',
+    'wakeThreshold',
+    'persona',
+    'mylesVoiceSelect',
+    'profileLikesExtra',
+    'profileDislikes',
+    'profileNotes',
+  ];
+
+  persistFields.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    let saved = localStorage.getItem('bobby_' + id);
+    if (id === 'geminiModel' && saved && /^gemini-2\./.test(saved)) {
+      saved = 'gemini-3.5-flash-lite';
+      localStorage.setItem('bobby_geminiModel', saved);
+    }
+    if (saved !== null) el.value = saved;
+    const evt = el.tagName === 'SELECT' || el.type === 'range' ? 'change' : 'input';
+    el.addEventListener(evt, () => {
+      localStorage.setItem('bobby_' + id, el.value);
+      if (id === 'geminiModel') syncCustomModelInput();
+      if (id === 'wakeThreshold') $('thresholdVal').textContent = Number(el.value).toFixed(2);
+    });
+    if (el.type === 'range') {
+      el.addEventListener('input', () => {
+        $('thresholdVal').textContent = Number(el.value).toFixed(2);
+      });
+    }
+  });
+
+  function syncCustomModelInput() {
+    $('geminiModelCustom').style.display = $('geminiModel').value === 'custom' ? 'block' : 'none';
+  }
+  syncCustomModelInput();
+  $('thresholdVal').textContent = Number($('wakeThreshold').value || 0.5).toFixed(2);
+
+  // --- SSH Auth Popover & Toggle ---
+  function renderAuthMode() {
+    const isKey = authMode === 'key';
+    $('sshPass').style.display = isKey ? 'none' : 'block';
+    $('sshKeyPath').style.display = isKey ? 'block' : 'none';
+    $('authToggleBtn').textContent = isKey ? 'Pass / Key: Key' : 'Pass / Key: Pass';
+  }
+  renderAuthMode();
+  $('authToggleBtn').addEventListener('click', () => {
+    authMode = authMode === 'pass' ? 'key' : 'pass';
+    localStorage.setItem('bobby_authMode', authMode);
+    renderAuthMode();
+  });
+
+  function toggleSshPopover(force) {
+    const pop = $('sshPopover');
+    const open = typeof force === 'boolean' ? force : !pop.classList.contains('open');
+    pop.classList.toggle('open', open);
+  }
+  $('piStatusBtn').addEventListener('click', () => toggleSshPopover());
+  $('closeSshPopBtn').addEventListener('click', () => toggleSshPopover(false));
+  if ($('openSshFromSlideBtn')) {
+    $('openSshFromSlideBtn').addEventListener('click', () => toggleSshPopover(true));
+  }
+
+  // ===== ELEVENLABS NARRATOR ENGINE + LIVE WORD HIGHLIGHTING =====
+  function stopNarration() {
+    if (narratorRaf) cancelAnimationFrame(narratorRaf);
+    narratorRaf = null;
+    if (narratorAudio) {
+      narratorAudio.pause();
+      narratorAudio.src = '';
+      narratorAudio = null;
+    }
+    if (activeSpeakBtn) {
+      activeSpeakBtn.classList.remove('speaking', 'loading');
+      activeSpeakBtn.textContent = '🔊';
+      activeSpeakBtn = null;
+    }
+    if (activeSpeakBox) {
+      activeSpeakBox.classList.remove('is-speaking');
+      activeSpeakBox = null;
+    }
+    if (activeTextEl && activeOriginalText) {
+      activeTextEl.textContent = activeOriginalText;
+      activeTextEl = null;
+      activeOriginalText = '';
+    }
+    $('narratorEq').classList.remove('speaking');
+    $('stopAudioBtn').style.display = 'none';
+  }
+
+  async function narrateElement(textEl, btnEl, boxEl) {
+    // Clicking the already-playing button stops narration
+    if (activeSpeakBtn === btnEl && narratorAudio) {
+      stopNarration();
+      return;
+    }
+
+    stopNarration();
+
+    const elevenKey = $('elevenKey').value.trim();
+    const elevenVoiceId = $('elevenVoiceId').value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
+    const rawText = (textEl.dataset.rawText || textEl.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!rawText) return;
+    textEl.dataset.rawText = rawText;
+
+    if (!elevenKey) {
+      appendLog('ℹ️ Add your ElevenLabs API key on Slide 8 (Cloud Keys Vault) to enable slide narration!', 'status');
+      return;
+    }
+
+    activeSpeakBtn = btnEl;
+    activeSpeakBox = boxEl;
+    activeTextEl = textEl;
+    activeOriginalText = rawText;
+
+    if (btnEl) {
+      btnEl.classList.add('loading');
+      btnEl.textContent = '…';
+    }
+
+    try {
+      const res = await fetch('/api/elevenlabs/narrate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ elevenKey, elevenVoiceId, text: rawText }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Narration failed');
+
+      // Check if user already cancelled/switched slides while fetching
+      if (activeTextEl !== textEl) return;
+
+      const words = Array.isArray(data.words) && data.words.length ? data.words : null;
+      let wordSpans = [];
+
+      if (words) {
+        textEl.innerHTML = '';
+        words.forEach((w, idx) => {
+          const span = document.createElement('span');
+          span.className = 'tts-word';
+          span.textContent = w.word;
+          textEl.appendChild(span);
+          if (idx < words.length - 1) textEl.appendChild(document.createTextNode(' '));
+          wordSpans.push({ el: span, start: w.start, end: w.end });
+        });
+      }
+
+      const audio = new Audio(`data:audio/mpeg;base64,${data.audioBase64}`);
+      narratorAudio = audio;
+
+      if (btnEl) {
+        btnEl.classList.remove('loading');
+        btnEl.classList.add('speaking');
+        btnEl.textContent = '⏹';
+      }
+      if (boxEl) boxEl.classList.add('is-speaking');
+      $('narratorEq').classList.add('speaking');
+      $('stopAudioBtn').style.display = 'inline-flex';
+
+      function syncHighlight() {
+        if (!narratorAudio || narratorAudio !== audio) return;
+        const t = audio.currentTime;
+        for (let i = 0; i < wordSpans.length; i++) {
+          const ws = wordSpans[i];
+          const isActive = t >= ws.start - 0.03 && t <= ws.end + 0.06;
+          const isPast = t > ws.end + 0.06;
+          ws.el.classList.toggle('active-word', isActive);
+          ws.el.classList.toggle('spoken', isPast && !isActive);
+        }
+        if (!audio.paused && !audio.ended) {
+          narratorRaf = requestAnimationFrame(syncHighlight);
+        }
+      }
+
+      audio.addEventListener('play', () => {
+        narratorRaf = requestAnimationFrame(syncHighlight);
+      });
+      audio.addEventListener('ended', () => {
+        stopNarration();
+      });
+
+      await audio.play();
+    } catch (err) {
+      appendLog(`⚠️ Narrator: ${err.message}`, 'stderr');
+      stopNarration();
+    }
+  }
+
+  function narrateCurrentSlideIntro() {
+    const slide = document.querySelector(`.slide[data-index="${currentSlide}"]`);
+    if (!slide) return;
+    const box = slide.querySelector('[data-intro-box]');
+    if (!box) return;
+    const textEl = box.querySelector('[data-narrate-text]');
+    const btnEl = box.querySelector('.speak-btn');
+    if (textEl) narrateElement(textEl, btnEl, box);
+  }
+
+  function renderAutoNarrateBtn() {
+    const btn = $('autoNarrateBtn');
+    btn.classList.toggle('on', autoNarrate);
+    btn.textContent = autoNarrate ? '🔊 Auto-Intro: ON' : '🔇 Auto-Intro: OFF';
+  }
+  renderAutoNarrateBtn();
+
+  $('autoNarrateBtn').addEventListener('click', () => {
+    autoNarrate = !autoNarrate;
+    localStorage.setItem('bobby_autoNarrate', autoNarrate ? '1' : '0');
+    renderAutoNarrateBtn();
+    if (!autoNarrate) stopNarration();
+  });
+
+  $('replayIntroBtn').addEventListener('click', () => narrateCurrentSlideIntro());
+  $('stopAudioBtn').addEventListener('click', () => stopNarration());
+
+  // Delegate speaker clicks on all intros, info cards, hardware detail & pipeline detail
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.speak-btn');
+    if (!btn) return;
+    const mode = btn.dataset.speakTarget;
+    if (mode === 'intro') {
+      const box = btn.closest('[data-intro-box]');
+      clearCardFocus();
+      box.classList.add('card-focused');
+      currentStepIdx = 0;
+      narrateElement(box.querySelector('[data-narrate-text]'), btn, box);
+    } else if (mode === 'card') {
+      const card = btn.closest('.info-card');
+      const steps = getSlideSteps(currentSlide);
+      const found = steps.findIndex((s) => s.box === card);
+      if (found >= 0) currentStepIdx = found;
+      clearCardFocus();
+      card.classList.add('card-focused');
+      narrateElement(card.querySelector('[data-narrate-text]'), btn, card);
+    } else if (mode === 'hw-detail') {
+      const box = $('hwDetailPanel');
+      clearCardFocus();
+      box.classList.add('card-focused');
+      narrateElement($('hwDetailBody'), btn, box);
+    } else if (mode === 'pipe-detail') {
+      const box = $('pipeDetail');
+      clearCardFocus();
+      box.classList.add('card-focused');
+      narrateElement($('pipeDetailBody'), btn, box);
+    }
+  });
+
+  // ===== SLIDE & CARD-BY-CARD STEP NAVIGATION =====
+  const TOTAL_SLIDES = 15;
+  let currentStepIdx = 0; // Active card/beat index on the current slide
+  let slide1BeatCursor = -1; // Before first ArrowRight on Slide 1
+
+  const HW_ORDER = ['pi', 'power', 'screen', 'mic', 'wifi'];
+
+  function clearCardFocus() {
+    document.querySelectorAll('.card-focused').forEach((el) => el.classList.remove('card-focused'));
+  }
+
+  function getSlideSteps(slideIdx) {
+    const slide = document.querySelector(`.slide[data-index="${slideIdx}"]`);
+    if (!slide) return [];
+    const steps = [];
+    const introBox = slide.querySelector('[data-intro-box]');
+    if (introBox) {
+      steps.push({
+        type: 'intro',
+        box: introBox,
+        textEl: introBox.querySelector('[data-narrate-text]'),
+        btnEl: introBox.querySelector('.speak-btn'),
+      });
+    }
+
+    if (slideIdx === 3) {
+      HW_ORDER.forEach((hwKey) => steps.push({ type: 'hw', hwKey }));
+      return steps;
+    }
+
+    if (slideIdx === 4) {
+      for (let i = 0; i < 5; i++) steps.push({ type: 'pipe', stageIdx: i });
+      return steps;
+    }
+
+    slide.querySelectorAll('.info-card').forEach((card) => {
+      const textEl = card.querySelector('[data-narrate-text]');
+      const btnEl = card.querySelector('.speak-btn');
+      if (textEl) steps.push({ type: 'card', box: card, textEl, btnEl });
+    });
+    return steps;
+  }
+
+  function focusAndSpeakStep(stepIdx, shouldSpeak = true) {
+    const steps = getSlideSteps(currentSlide);
+    if (!steps.length) return;
+    currentStepIdx = Math.max(0, Math.min(steps.length - 1, stepIdx));
+    const step = steps[currentStepIdx];
+    clearCardFocus();
+
+    if (step.type === 'hw') {
+      selectHardwareNode(step.hwKey);
+      const panel = $('hwDetailPanel');
+      panel.classList.add('card-focused');
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (shouldSpeak) {
+        narrateElement($('hwDetailBody'), panel.querySelector('.speak-btn'), panel);
+      }
+      return;
+    }
+
+    if (step.type === 'pipe') {
+      selectStage(step.stageIdx);
+      const panel = $('pipeDetail');
+      panel.classList.add('card-focused');
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (shouldSpeak) {
+        narrateElement($('pipeDetailBody'), panel.querySelector('.speak-btn'), panel);
+      }
+      return;
+    }
+
+    if (step.box) {
+      step.box.classList.add('card-focused');
+      step.box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    if (shouldSpeak && step.textEl) {
+      narrateElement(step.textEl, step.btnEl, step.box);
+    }
+  }
+
+  function updateProgress() {
+    const slidePos = Math.max(1, Math.min(TOTAL_SLIDES, currentSlide || 1));
+    $('progressLabel').textContent = `${slidePos} / ${TOTAL_SLIDES}`;
+    $('progressFill').style.width = `${(slidePos / TOTAL_SLIDES) * 100}%`;
+    stepBtns.forEach((btn) => {
+      const idx = Number(btn.dataset.slide);
+      const done = completedSlides.has(idx);
+      btn.classList.toggle('done', done);
+      btn.querySelector('.step-num').textContent = done ? '✓' : String(idx);
+    });
+  }
+
+  function markSlideDone(idx) {
+    completedSlides.add(idx);
+    localStorage.setItem('bobby_done_v2', JSON.stringify(Array.from(completedSlides)));
+    updateProgress();
+  }
+
+  function goSlide(idx, triggerAutoIntro = true) {
+    stopNarration();
+    stopStoryAnimation();
+    clearCardFocus();
+    currentSlide = Math.max(0, Math.min(TOTAL_SLIDES, idx));
+    currentStepIdx = 0;
+    if (currentSlide === 1) slide1BeatCursor = -1;
+
+    slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
+    stepBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.slide) === currentSlide));
+
+    $('slideCounter').textContent =
+      currentSlide === 0 ? 'PRE-FLIGHT • PAPA HOMEWORK' : `SLIDE ${currentSlide} OF ${TOTAL_SLIDES}`;
+    $('prevSlideBtn').disabled = currentSlide <= 1;
+    $('nextSlideBtn').disabled = currentSlide >= TOTAL_SLIDES;
+    $('nextSlideBtn').textContent = currentSlide === TOTAL_SLIDES ? 'Build Complete! 🎉' : 'Next Slide →';
+    updateProgress();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    const steps = getSlideSteps(currentSlide);
+    if (steps.length && steps[0].box) {
+      steps[0].box.classList.add('card-focused');
+    }
+
+    if (triggerAutoIntro && autoNarrate && currentSlide >= 2 && currentSlide <= 14 && $('elevenKey').value.trim()) {
+      setTimeout(() => narrateCurrentSlideIntro(), 260);
+    }
+    if (currentSlide === 15) {
+      setTimeout(() => {
+        scaleStudioIframe();
+        loadStudioState();
+        sendStudioHudCmd({ type: 'gotoPage', page: 3 });
+      }, 80);
+    }
+  }
+
+  stepBtns.forEach((btn) => btn.addEventListener('click', () => goSlide(Number(btn.dataset.slide), true)));
+  $('prevSlideBtn').addEventListener('click', () => goSlide(currentSlide - 1, true));
+  $('nextSlideBtn').addEventListener('click', () => goSlide(currentSlide + 1, true));
+  $('dadPrepTopBtn').addEventListener('click', () => goSlide(0, false));
+  $('brandHomeBtn').addEventListener('click', () => goSlide(1, false));
+  document.querySelectorAll('[data-jump]').forEach((b) =>
+    b.addEventListener('click', () => goSlide(Number(b.dataset.jump), true))
+  );
+
+  // Keyboard Controls: Escape stops voice; Left/Right steps card-by-card & narrates!
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      stopNarration();
+      stopStoryAnimation();
+      toggleSshPopover(false);
+      return;
+    }
+
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      if (currentSlide === 1) {
+        const beatToPlay = slide1BeatCursor >= 0 ? slide1BeatCursor : 0;
+        playSingleStoryBeat(beatToPlay);
+      } else if (currentSlide >= 2) {
+        stopNarration();
+        focusAndSpeakStep(currentStepIdx, true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (currentSlide === 1) {
+        if (slide1BeatCursor < STORY_BEATS.length - 1) {
+          slide1BeatCursor++;
+          playSingleStoryBeat(slide1BeatCursor);
+        } else {
+          goSlide(2, true);
+        }
+        return;
+      }
+
+      const steps = getSlideSteps(currentSlide);
+      if (currentStepIdx < steps.length - 1) {
+        focusAndSpeakStep(currentStepIdx + 1, true);
+      } else if (currentSlide >= 1 && currentSlide < TOTAL_SLIDES) {
+        goSlide(currentSlide + 1, true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (currentSlide === 1) {
+        if (slide1BeatCursor > 0) {
+          slide1BeatCursor--;
+          playSingleStoryBeat(slide1BeatCursor);
+        }
+        return;
+      }
+
+      if (currentStepIdx > 0) {
+        focusAndSpeakStep(currentStepIdx - 1, true);
+      } else if (currentSlide > 1) {
+        goSlide(currentSlide - 1, true);
+      }
+    }
+  });
+
+  // ===== SLIDE 1: ANIMATED STORY DIRECTOR (MYLES, PIKACHU & BOBBY!) =====
+  let storyRunId = 0;
+  let storyAudio = null;
+  let storyRaf = null;
+
+  const STORY_BEATS = [
+    {
+      speaker: 'myles',
+      text: 'Hey Bobby!',
+      focus: 'focus-myles',
+      afterChime: true,
+      pipState: '#34d399',
+      pipLabel: 'BOBBY-DEX • LISTENING',
+      pipTitle: 'Wake Word Detected!',
+      pipLines: '⚡ Heard "Hey Bobby!" • Listening...',
+      eqActive: true,
+      sparks: true,
+    },
+    {
+      speaker: 'myles',
+      text: "What's your name, and who created you?",
+      focus: 'focus-myles',
+      pipState: '#fbbf24',
+      pipLabel: 'BOBBY-DEX • THINKING',
+      pipTitle: 'Scanning Neural Core...',
+      pipLines: 'You asked: "What’s your name, and who created you?"',
+      thinking: true,
+      eqActive: true,
+    },
+    {
+      speaker: 'bobby',
+      text: "What's up! I'm Bobby—your custom Poké-tech AI sidekick! And I was built right here by the ultimate inventor duo: Myles and his Papa!",
+      focus: 'focus-bobby',
+      pipState: '#a855f7',
+      pipLabel: 'DEX ENTRY #001 • IDENTITY',
+      pipTitle: 'BOBBY // Poké-Tech Sidekick',
+      pipLines: '⚡ Created by: Myles & Papa<br/>⚡ Powered by: Raspberry Pi 4 + Gemini',
+      eqActive: true,
+      sparks: true,
+    },
+    {
+      speaker: 'myles',
+      text: 'Awesome! Hey Bobby... tell me a fart joke!',
+      focus: 'focus-myles',
+      afterChime: true,
+      pipState: '#fbbf24',
+      pipLabel: 'BOBBY-DEX • THINKING',
+      pipTitle: 'Loading Comedy Module...',
+      pipLines: 'You asked: "Tell me a fart joke!"',
+      thinking: true,
+      eqActive: true,
+    },
+    {
+      speaker: 'bobby',
+      text: "Why should you never fart in an elevator? Because it's wrong on so many levels!",
+      focus: 'focus-bobby',
+      pipState: '#f43f5e',
+      pipLabel: 'DEX ENTRY #002 • COMEDY',
+      pipTitle: '💨 Elevator Fart Alert!',
+      pipLines: '⚡ Wrong on SO many levels!<br/>😂 Certified Classic',
+      eqActive: true,
+      sparks: true,
+      tootAtEnd: true,
+    },
+    {
+      speaker: 'myles',
+      text: "Haha, no way! Alright Papa, let's build him for real!",
+      focus: 'focus-myles',
+      pipState: '#38bdf8',
+      pipLabel: 'BOBBY-DEX • READY',
+      pipTitle: 'Mission Ready!',
+      pipLines: '⚡ Let’s build the real Bobby together!',
+      sparks: true,
+    },
+  ];
+
+  function playWakeChimeSfx() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(0.16, ctx.currentTime + i * 0.1);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.1 + 0.18);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.1);
+        osc.stop(ctx.currentTime + i * 0.1 + 0.2);
+      });
+    } catch (_) {}
+  }
+
+  function playCartoonTootSfx() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.42);
+
+      lfo.frequency.value = 34;
+      lfoGain.gain.value = 26;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now);
+
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      lfo.start(now);
+      osc.start(now);
+      lfo.stop(now + 0.5);
+      osc.stop(now + 0.5);
+    } catch (_) {}
+  }
+
+  function applyBeatVisuals(beatIdx) {
+    const b = STORY_BEATS[beatIdx];
+    if (!b) return;
+    const stage = $('cinemaStage');
+    stage.classList.remove('focus-myles', 'focus-bobby', 'shake-laugh');
+    if (b.focus) stage.classList.add(b.focus);
+
+    const pip = $('storyBobbyPip');
+    pip.style.setProperty('--story-state', b.pipState);
+    pip.classList.add('awake');
+    $('pipStateLabel').textContent = b.pipLabel;
+    $('pipCardTitle').textContent = b.pipTitle;
+    $('pipCardLines').innerHTML = b.pipLines;
+    $('pipVisor').classList.toggle('thinking', Boolean(b.thinking));
+    $('pipEq').classList.toggle('active', Boolean(b.eqActive));
+    $('sparkLayer').classList.toggle('active', Boolean(b.sparks));
+    $('tootBurst').classList.remove('show');
+
+    const box = $('storyDialogueBox');
+    box.classList.toggle('speaker-myles', b.speaker === 'myles');
+    box.classList.toggle('speaker-bobby', b.speaker === 'bobby');
+    $('storySpeakerPill').textContent = b.speaker === 'myles' ? 'MYLES' : 'BOBBY';
+    $('storyLineText').textContent = b.text;
+
+    document.querySelectorAll('#beatDots .beat-dot').forEach((d, i) => {
+      d.classList.toggle('active', i === beatIdx);
+    });
+  }
+
+  function stopStoryAnimation() {
+    storyRunId++;
+    if (storyRaf) cancelAnimationFrame(storyRaf);
+    storyRaf = null;
+    if (storyAudio) {
+      storyAudio.pause();
+      storyAudio.src = '';
+      storyAudio = null;
+    }
+    if ($('stopStoryBtn')) $('stopStoryBtn').style.display = 'none';
+    if ($('playStoryBtn')) $('playStoryBtn').disabled = false;
+    if ($('pipEq')) $('pipEq').classList.remove('active');
+    if ($('narratorEq')) $('narratorEq').classList.remove('speaking');
+  }
+
+  async function speakStoryBeat(beat, runId) {
+    const elevenKey = $('elevenKey').value.trim();
+    const voiceId =
+      beat.speaker === 'myles'
+        ? $('mylesVoiceSelect').value
+        : $('elevenVoiceId').value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
+    const textEl = $('storyLineText');
+
+    if (!elevenKey) {
+      // Visual fallback timing if ElevenLabs key hasn't been entered yet
+      await new Promise((r) => setTimeout(r, Math.max(2200, beat.text.length * 52)));
+      return;
+    }
+
+    const res = await fetch('/api/elevenlabs/narrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ elevenKey, elevenVoiceId: voiceId, text: beat.text }),
+    });
+    const data = await res.json();
+    if (runId !== storyRunId) return;
+    if (!data.ok) throw new Error(data.error || 'Voice synthesis failed');
+
+    const words = Array.isArray(data.words) && data.words.length ? data.words : null;
+    const wordSpans = [];
+    if (words) {
+      textEl.innerHTML = '';
+      words.forEach((w, idx) => {
+        const sp = document.createElement('span');
+        sp.className = 'tts-word';
+        sp.textContent = w.word;
+        textEl.appendChild(sp);
+        if (idx < words.length - 1) textEl.appendChild(document.createTextNode(' '));
+        wordSpans.push({ el: sp, start: w.start, end: w.end });
+      });
+    }
+
+    await new Promise((resolve) => {
+      const audio = new Audio(`data:audio/mpeg;base64,${data.audioBase64}`);
+      storyAudio = audio;
+      if (beat.speaker === 'myles' && $('mylesPitchBoost').checked) {
+        audio.preservesPitch = false;
+        audio.playbackRate = 1.12;
+      }
+
+      $('narratorEq').classList.add('speaking');
+
+      function syncWords() {
+        if (runId !== storyRunId || storyAudio !== audio) return;
+        const t = audio.currentTime;
+        for (let i = 0; i < wordSpans.length; i++) {
+          const ws = wordSpans[i];
+          const isAct = t >= ws.start - 0.03 && t <= ws.end + 0.06;
+          const isPast = t > ws.end + 0.06;
+          ws.el.classList.toggle('active-word', isAct);
+          ws.el.classList.toggle('spoken', isPast && !isAct);
+        }
+        if (!audio.paused && !audio.ended) storyRaf = requestAnimationFrame(syncWords);
+      }
+
+      audio.addEventListener('play', () => {
+        storyRaf = requestAnimationFrame(syncWords);
+      });
+      audio.addEventListener('ended', () => {
+        $('narratorEq').classList.remove('speaking');
+        resolve();
+      });
+      audio.addEventListener('error', () => resolve());
+      audio.play().catch(() => resolve());
+    });
+  }
+
+  async function playSingleStoryBeat(beatIdx) {
+    stopNarration();
+    stopStoryAnimation();
+    const myRun = ++storyRunId;
+    slide1BeatCursor = beatIdx;
+
+    $('cinemaPlayOverlay').classList.add('hidden');
+    $('stopStoryBtn').style.display = 'inline-flex';
+
+    try {
+      const beat = STORY_BEATS[beatIdx];
+      applyBeatVisuals(beatIdx);
+      await speakStoryBeat(beat, myRun);
+      if (myRun !== storyRunId) return;
+      if (beat.afterChime) playWakeChimeSfx();
+      if (beat.tootAtEnd) {
+        playCartoonTootSfx();
+        $('tootBurst').classList.add('show');
+        $('cinemaStage').classList.add('shake-laugh');
+        await new Promise((r) => setTimeout(r, 1150));
+        $('tootBurst').classList.remove('show');
+        $('cinemaStage').classList.remove('shake-laugh');
+      }
+      if (myRun === storyRunId) {
+        $('stopStoryBtn').style.display = 'none';
+        $('pipEq').classList.remove('active');
+        if (beatIdx === STORY_BEATS.length - 1) markSlideDone(1);
+      }
+    } catch (err) {
+      appendLog(`⚠️ Story animation audio: ${err.message}`, 'stderr');
+      stopStoryAnimation();
+    }
+  }
+
+  async function playStoryFrom(startBeat = 0) {
+    stopNarration();
+    stopStoryAnimation();
+    const myRun = ++storyRunId;
+
+    $('cinemaPlayOverlay').classList.add('hidden');
+    $('stopStoryBtn').style.display = 'inline-flex';
+    $('playStoryBtn').disabled = true;
+
+    try {
+      for (let i = startBeat; i < STORY_BEATS.length; i++) {
+        if (myRun !== storyRunId) return;
+        slide1BeatCursor = i;
+        const beat = STORY_BEATS[i];
+        applyBeatVisuals(i);
+        await speakStoryBeat(beat, myRun);
+        if (myRun !== storyRunId) return;
+
+        if (beat.afterChime) {
+          playWakeChimeSfx();
+          await new Promise((r) => setTimeout(r, 380));
+        }
+        if (beat.tootAtEnd) {
+          playCartoonTootSfx();
+          $('tootBurst').classList.add('show');
+          $('cinemaStage').classList.add('shake-laugh');
+          await new Promise((r) => setTimeout(r, 1150));
+          $('tootBurst').classList.remove('show');
+          $('cinemaStage').classList.remove('shake-laugh');
+        } else {
+          await new Promise((r) => setTimeout(r, 360));
+        }
+      }
+      if (myRun === storyRunId) {
+        markSlideDone(1);
+        $('stopStoryBtn').style.display = 'none';
+        $('playStoryBtn').disabled = false;
+        $('pipEq').classList.remove('active');
+      }
+    } catch (err) {
+      appendLog(`⚠️ Story animation audio: ${err.message}`, 'stderr');
+      stopStoryAnimation();
+    }
+  }
+
+  $('playStoryBigBtn').addEventListener('click', () => playStoryFrom(0));
+  $('playStoryBtn').addEventListener('click', () => playStoryFrom(0));
+  $('stopStoryBtn').addEventListener('click', () => stopStoryAnimation());
+  document.querySelectorAll('#beatDots .beat-dot').forEach((dot) => {
+    dot.addEventListener('click', () => playStoryFrom(Number(dot.dataset.beat)));
+  });
+
+  // Start cleanly on Slide 1 (Opening Cartoon!)
+  goSlide(1, false);
+
+  // ===== SLIDE 2: INTERACTIVE HARDWARE WIRING DIAGRAM =====
+  const HW_INFO = {
+    pi: {
+      title: 'Raspberry Pi 4 — The Command Center',
+      body: 'Your Raspberry Pi 4 sits right in the middle of everything! It receives 5V power from the wall, listens to your USB microphone, sends video and audio to the 7-inch screen, and talks to both our MacBook and cloud AI over Wi-Fi.',
+      wires: ['wire-power', 'wire-mic', 'wire-gpio', 'wire-hdmi', 'wire-wifi'],
+      color: '#22d3ee',
+    },
+    power: {
+      title: 'Wall Power Supply (5 Volts • 3 Amps USB-C)',
+      body: 'Electricity flows from the wall outlet into the Raspberry Pi 4 through the USB-C power port. Because the red and black jumper wires bridge the Pi GPIO pins to the display board, this single cable powers both the computer AND the 7-inch screen!',
+      wires: ['wire-power', 'wire-gpio'],
+      color: '#ef4444',
+    },
+    mic: {
+      title: 'USB Microphone — Bobby’s Physical Ears',
+      body: 'The Raspberry Pi doesn’t have a built-in microphone, so our USB mic plugs right into one of its USB-A ports. It captures the vibrations of your voice in the air and turns them into 16,000 digital numbers every second!',
+      wires: ['wire-mic'],
+      color: '#10b981',
+    },
+    screen: {
+      title: '7-Inch IPS Display & Stereo Speakers',
+      body: 'The flat black micro-HDMI ribbon cable sends 1024 by 600 crisp pixels AND digital audio straight from the Pi to the display board—powering both BOBBY-DEX OS visuals and the two built-in stereo speakers!',
+      wires: ['wire-gpio', 'wire-hdmi'],
+      color: '#f59e0b',
+    },
+    wifi: {
+      title: 'Home Wi-Fi Router — Bridge to Laptop & Cloud AI',
+      body: 'Over home Wi-Fi, our MacBook beams code directly to the Pi using SSH. And when you ask Bobby a question, the Pi sends tiny secure requests over Wi-Fi to Wit.ai, Gemini, and ElevenLabs and gets answers back in under two seconds!',
+      wires: ['wire-wifi'],
+      color: '#a855f7',
+    },
+  };
+
+  function selectHardwareNode(key) {
+    stopNarration();
+    const info = HW_INFO[key];
+    if (!info) return;
+    document.querySelectorAll('.hw-node-g').forEach((n) => n.classList.toggle('selected', n.dataset.hw === key));
+    document.querySelectorAll('.hw-wire').forEach((w) => w.classList.toggle('lit', info.wires.includes(w.id)));
+    $('hwDetailTitle').textContent = info.title;
+    $('hwDetailBody').textContent = info.body;
+    $('hwDetailBody').dataset.rawText = info.body;
+    $('hwDetailPanel').style.borderLeftColor = info.color;
+    const hwIdx = HW_ORDER.indexOf(key);
+    if (hwIdx >= 0 && currentSlide === 3) currentStepIdx = hwIdx + 1;
+  }
+
+  document.querySelectorAll('.hw-node-g').forEach((node) => {
+    node.addEventListener('click', () => selectHardwareNode(node.dataset.hw));
+  });
+
+  $('toggleRealPhotoBtn').addEventListener('click', () => {
+    const open = $('realPhotoBox').classList.toggle('open');
+    $('toggleRealPhotoBtn').textContent = open ? '📷 Hide Real Pi Photo' : '📷 Show Our Actual Pi 4 Photo';
+  });
+
+  // ===== SLIDE 3: INTERACTIVE 5-STAGE PIPELINE =====
+  const STAGES = [
+    {
+      title: '1. Offline Wake Word (openWakeWord)',
+      body: 'A tiny neural network runs right on the Raspberry Pi’s CPU listening in 80-millisecond slices. Nothing ever leaves your room until it hears "Hey Bobby"!',
+      color: '#22d3ee',
+    },
+    {
+      title: '2. Speech-to-Text Ears (Wit.ai)',
+      body: 'Once triggered, Bobby records your question until you pause for a second, wraps it into a WAV audio clip, and sends it to Wit.ai to turn speech into clean text.',
+      color: '#10b981',
+    },
+    {
+      title: '3. Reasoning Super-Brain (Gemini)',
+      body: 'Gemini reads your question, remembers your recent chat and homework cards, and thinks up both a hilarious spoken reply AND crisp Pokédex bullet points!',
+      color: '#f59e0b',
+    },
+    {
+      title: '4. Silly Custom Voice (ElevenLabs)',
+      body: 'ElevenLabs transforms Gemini’s words into realistic or wacky character audio, streamed straight out of the 7-inch display’s built-in stereo speakers.',
+      color: '#a855f7',
+    },
+    {
+      title: '5. BOBBY-DEX OS (7-Inch Display)',
+      body: 'Your 7-inch screen lights up with Bobby’s glowing Rotom eyes, an animated audio equalizer, and a scannable Pokédex entry card—plus live timers, homework, and reminders!',
+      color: '#f43f5e',
+    },
+  ];
+
+  const pipeNodes = Array.from(document.querySelectorAll('.pipe-node'));
+  function selectStage(idx) {
+    stopNarration();
+    const info = STAGES[idx];
+    pipeNodes.forEach((n, i) => n.classList.toggle('selected', i === idx));
+    $('pipeDetailTitle').textContent = info.title;
+    $('pipeDetailBody').textContent = info.body;
+    $('pipeDetailBody').dataset.rawText = info.body;
+    $('pipeDetail').style.borderLeftColor = info.color;
+    if (currentSlide === 4) currentStepIdx = idx + 1;
+  }
+  pipeNodes.forEach((n) => n.addEventListener('click', () => selectStage(Number(n.dataset.stage))));
+
+  $('simPipelineBtn').addEventListener('click', async () => {
+    const btn = $('simPipelineBtn');
+    btn.disabled = true;
+    for (let i = 0; i < STAGES.length; i++) {
+      selectStage(i);
+      pipeNodes[i].classList.add('firing');
+      await new Promise((r) => setTimeout(r, 850));
+      pipeNodes[i].classList.remove('firing');
+    }
+    btn.disabled = false;
+  });
+
+  // ===== SLIDE 6: LIVE DIGITAL SOUNDWAVE ANIMATION =====
+  let waveTick = 0;
+  function animateSoundWave() {
+    const c = $('soundWaveCanvas');
+    if (c && currentSlide === 6) {
+      const ctx = c.getContext('2d');
+      const w = c.width;
+      const h = c.height;
+      waveTick += 0.06;
+      ctx.clearRect(0, 0, w, h);
+
+      // Center axis
+      ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      // Continuous analog voice wave
+      ctx.strokeStyle = 'rgba(34,211,238,0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let x = 0; x < w; x += 3) {
+        const y = h / 2 + Math.sin(x * 0.025 + waveTick) * 28 * Math.sin(x * 0.007 + waveTick * 0.4);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Discrete digital sample dots
+      for (let x = 16; x < w; x += 24) {
+        const y = h / 2 + Math.sin(x * 0.025 + waveTick) * 28 * Math.sin(x * 0.007 + waveTick * 0.4);
+        ctx.strokeStyle = 'rgba(168,85,247,0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, h / 2);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(animateSoundWave);
+  }
+  requestAnimationFrame(animateSoundWave);
+
+  // ===== CONSOLE DRAWER =====
+  const consoleDrawer = $('consoleDrawer');
+  const consoleBody = $('consoleBody');
+
+  function openConsole() {
+    consoleDrawer.classList.remove('collapsed');
+    $('collapseConsoleBtn').textContent = 'Hide';
+  }
+
+  function appendLog(text, kind = 'stdout') {
+    const div = document.createElement('div');
+    div.className = `log-line log-${kind}`;
+    div.textContent = text;
+    consoleBody.appendChild(div);
+    consoleBody.scrollTop = consoleBody.scrollHeight;
+  }
+
+  function setBusy(busy, label) {
+    $('consolePulse').classList.toggle('busy', busy);
+    $('consoleStatus').textContent = label || (busy ? 'Running...' : 'Ready');
+  }
+
+  $('toggleLogsTopBtn').addEventListener('click', () => {
+    const collapsed = consoleDrawer.classList.toggle('collapsed');
+    $('collapseConsoleBtn').textContent = collapsed ? 'Show' : 'Hide';
+  });
+  $('collapseConsoleBtn').addEventListener('click', () => {
+    const collapsed = consoleDrawer.classList.toggle('collapsed');
+    $('collapseConsoleBtn').textContent = collapsed ? 'Show' : 'Hide';
+  });
+  $('toggleSizeBtn').addEventListener('click', () => {
+    openConsole();
+    const exp = consoleDrawer.classList.toggle('expanded');
+    $('toggleSizeBtn').textContent = exp ? 'Compact' : 'Expand';
+  });
+  $('clearConsoleBtn').addEventListener('click', () => {
+    consoleBody.innerHTML = '';
+    appendLog('Console cleared.', 'status');
+  });
+
+  // ===== PAYLOAD & PI SSH ACTIONS =====
+  function getGeminiModel() {
+    const sel = $('geminiModel').value;
+    return sel === 'custom' ? $('geminiModelCustom').value.trim() || 'gemini-3.5-flash-lite' : sel || 'gemini-3.5-flash-lite';
+  }
+
+  function getPayload(extra = {}) {
+    return {
+      ssh: {
+        host: $('sshHost').value.trim(),
+        username: $('sshUser').value.trim() || 'pi',
+        authMode,
+        password: $('sshPass').value,
+        keyPath: $('sshKeyPath').value.trim(),
+      },
+      keys: {
+        geminiKey: $('geminiKey').value.trim(),
+        geminiModel: getGeminiModel(),
+        witToken: $('witToken').value.trim(),
+        elevenKey: $('elevenKey').value.trim(),
+        elevenVoiceId: $('elevenVoiceId').value.trim() || 'JBFqnCBsd6RMkjVDRZzb',
+        wakeModel: $('wakeModel').value,
+        wakeThreshold: $('wakeThreshold').value,
+        persona: $('persona').value.trim(),
+        mylesProfile: buildMylesProfilePrompt(),
+      },
+      ...extra,
+    };
+  }
+
+  async function connectAndScan() {
+    openConsole();
+    setBusy(true, 'Scanning Pi...');
+    appendLog(`Connecting to ${$('sshUser').value || 'pi'}@${$('sshHost').value}...`, 'status');
+    const pill = $('piStatusBtn');
+    const txt = $('piStatusText');
+
+    try {
+      const res = await fetch('/api/test-ssh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getPayload()),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'SSH failed');
+
+      const t = data.telemetry || {};
+      pill.classList.remove('error');
+      pill.classList.add('online');
+      txt.textContent = `${t.host || 'Pi'} Online${t.temp ? ' • ' + t.temp : ''}`;
+      toggleSshPopover(false);
+
+      $('telHost').textContent = `${t.host || '?'} (${t.arch || '?'})`;
+      $('telTemp').textContent = t.temp || 'N/A';
+      $('telMic').textContent = t.hasUsbMic ? 'Detected ✓' : 'Not Detected';
+      $('telMic').className = `stat-val ${t.hasUsbMic ? 'ok' : 'warn'}`;
+      $('telWake').textContent = t.hasCustomWake ? 'hey_bobby.onnx ✓' : `Built-in (${$('wakeModel').value})`;
+
+      appendLog(`✅ Connected to ${t.host} (${t.os || t.arch})`, 'done-ok');
+      if (t.micsText) appendLog(`--- USB Mics ---\n${t.micsText}`, 'stdout');
+      if (t.speakersText) appendLog(`--- Speakers ---\n${t.speakersText}`, 'stdout');
+
+      markSlideDone(5);
+      if (t.hasVenv) markSlideDone(7);
+      if (t.hasCustomWake) markSlideDone(10);
+      if (t.bobbyRunning) markSlideDone(12);
+      setBusy(false, 'Pi Connected');
+    } catch (err) {
+      pill.classList.remove('online');
+      pill.classList.add('error');
+      txt.textContent = 'Pi Error';
+      appendLog(`❌ SSH Error: ${err.message}`, 'done-err');
+      setBusy(false, 'SSH Error');
+    }
+  }
+
+  $('connectBtn').addEventListener('click', connectAndScan);
+  $('scanPiCardBtn').addEventListener('click', connectAndScan);
+  if ($('dadConnectBtn')) $('dadConnectBtn').addEventListener('click', connectAndScan);
+
+  async function streamStep(step, extra = {}) {
+    openConsole();
+    setBusy(true, `Running [${step}]...`);
+    try {
+      const res = await fetch('/api/stream-step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getPayload({ step, ...extra })),
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let succeeded = false;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const raw of events) {
+          const line = raw.trim();
+          if (!line.startsWith('data:')) continue;
+          const p = JSON.parse(line.slice(5).trim());
+          if (p.type === 'stdout') appendLog(p.data.replace(/\n$/, ''), 'stdout');
+          else if (p.type === 'stderr') appendLog(p.data.replace(/\n$/, ''), 'stderr');
+          else if (p.type === 'status') appendLog(`▸ ${p.data}`, 'status');
+          else if (p.type === 'done') {
+            succeeded = Boolean(p.data?.ok);
+            appendLog(`${succeeded ? '✅' : '❌'} ${p.data?.message || ''}`, succeeded ? 'done-ok' : 'done-err');
+          }
+        }
+      }
+
+      if (succeeded) {
+        if (step === 'hardware') markSlideDone(6);
+        if (step === 'venv') markSlideDone(7);
+        if (step === 'code') markSlideDone(currentSlide);
+        if (step === 'test-wit') markSlideDone(9);
+        if (step === 'test-gemini' || step === 'test-tts') markSlideDone(11);
+        if (step === 'launch') markSlideDone(12);
+        if (step === 'persona') markSlideDone(13);
+      }
+      setBusy(false, succeeded ? `Finished [${step}]` : `Issue in [${step}]`);
+      return succeeded;
+    } catch (err) {
+      appendLog(`❌ Stream error: ${err.message}`, 'done-err');
+      setBusy(false, 'Error');
+      return false;
+    }
+  }
+
+  document.querySelectorAll('[data-deploy]').forEach((btn) =>
+    btn.addEventListener('click', () => streamStep(btn.dataset.deploy))
+  );
+  document.querySelectorAll('[data-sync-and-test]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (await streamStep('code')) await streamStep(btn.dataset.syncAndTest);
+    })
+  );
+
+  // --- Dad Homework Checklist ---
+  const dadChecks = new Set(JSON.parse(localStorage.getItem('bobby_dad_checks') || '[]'));
+  document.querySelectorAll('#dadPrepList .prep-item').forEach((item) => {
+    item.classList.toggle('checked', dadChecks.has(item.dataset.prep));
+    item.querySelector('.prep-check').addEventListener('click', () => {
+      const id = item.dataset.prep;
+      if (dadChecks.has(id)) dadChecks.delete(id);
+      else dadChecks.add(id);
+      localStorage.setItem('bobby_dad_checks', JSON.stringify(Array.from(dadChecks)));
+      item.classList.toggle('checked', dadChecks.has(id));
+    });
+  });
+
+  if ($('useBobbyHostBtn')) {
+    $('useBobbyHostBtn').addEventListener('click', () => {
+      $('sshHost').value = 'bobby.local';
+      $('sshUser').value = 'pi';
+      localStorage.setItem('bobby_sshHost', 'bobby.local');
+      localStorage.setItem('bobby_sshUser', 'pi');
+      toggleSshPopover(true);
+      $('sshPass').focus();
+    });
+  }
+
+  // --- ONNX Drag & Drop Upload (Slide 9) ---
+  const dropzone = $('onnxDropzone');
+  const onnxInput = $('onnxInput');
+  async function handleOnnxFile(file) {
+    if (!file || !file.name.toLowerCase().endsWith('.onnx')) {
+      appendLog('❌ Pick a .onnx wake-word file (like hey_bobby.onnx).', 'done-err');
+      return;
+    }
+    $('onnxStatus').textContent = `Uploading ${file.name}...`;
+    openConsole();
+    setBusy(true, 'Uploading wake model...');
+    const dataBase64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || '').split(',')[1] || '');
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+    try {
+      const res = await fetch('/api/upload-wakeword', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ssh: getPayload().ssh, filename: file.name, dataBase64 }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      $('onnxStatus').textContent = `✅ ${data.message}`;
+      appendLog(`✅ ${data.message}`, 'done-ok');
+      markSlideDone(10);
+      setBusy(false, 'Wake model uploaded');
+    } catch (err) {
+      $('onnxStatus').textContent = `❌ ${err.message}`;
+      appendLog(`❌ ${err.message}`, 'done-err');
+      setBusy(false, 'Upload error');
+    }
+  }
+  dropzone.addEventListener('click', () => onnxInput.click());
+  onnxInput.addEventListener('change', (e) => handleOnnxFile(e.target.files[0]));
+  dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    handleOnnxFile(e.dataTransfer.files[0]);
+  });
+
+  // --- ElevenLabs Voices Fetcher (Slide 7) ---
+  $('fetchVoicesBtn').addEventListener('click', async () => {
+    const btn = $('fetchVoicesBtn');
+    btn.disabled = true;
+    btn.textContent = 'Fetching...';
+    try {
+      const res = await fetch('/api/elevenlabs/voices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ elevenKey: $('elevenKey').value.trim() }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      const picker = $('voicePicker');
+      picker.innerHTML = '';
+      data.voices.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = `${v.name}${v.category && v.category !== 'premade' ? ' [' + v.category.toUpperCase() + ']' : ''}`;
+        picker.appendChild(opt);
+      });
+      picker.style.display = 'block';
+      if (data.voices.some((v) => v.id === $('elevenVoiceId').value.trim())) picker.value = $('elevenVoiceId').value.trim();
+      picker.onchange = () => {
+        $('elevenVoiceId').value = picker.value;
+        localStorage.setItem('bobby_elevenVoiceId', picker.value);
+      };
+      appendLog(`✅ Loaded ${data.voices.length} ElevenLabs voices!`, 'done-ok');
+    } catch (err) {
+      openConsole();
+      appendLog(`❌ ElevenLabs fetch error: ${err.message}`, 'done-err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Fetch My ElevenLabs Voices';
+    }
+  });
+
+  // --- Source Code Viewer (Slide 11) ---
+  async function showSourceFile(filename) {
+    if (!piSourceCache) {
+      const res = await fetch('/api/pi-source');
+      const data = await res.json();
+      if (data.ok) piSourceCache = data.files;
+    }
+    if (piSourceCache && piSourceCache[filename]) $('codeViewer').textContent = piSourceCache[filename];
+  }
+  $('toggleCodeBtn').addEventListener('click', async () => {
+    const open = $('codeDrawer').style.display === 'none';
+    $('codeDrawer').style.display = open ? 'block' : 'none';
+    $('toggleCodeBtn').textContent = open ? 'Hide Code' : '</> Source Code';
+    if (open) await showSourceFile('bobby_engine.py');
+  });
+  document.querySelectorAll('[data-code-file]').forEach((b) =>
+    b.addEventListener('click', () => showSourceFile(b.dataset.codeFile))
+  );
+
+  // --- Slide 12: Personality Lab ---
+  const PRESETS = {
+    classic: 'You are Bobby, a sharp, funny, curious AI robot sidekick built by Myles and his Papa. Keep answers punchy (2 to 3 sentences) so they sound awesome spoken out loud!',
+    spaceship: 'You are BOBBY-9, the slightly dramatic AI co-pilot of a rogue starship! Treat everyday questions like high-stakes galactic missions, drop fun space terminology, and keep replies to 2 or 3 crisp sentences.',
+    scientist: 'You are Professor Bobby, a hyper-enthusiastic lab genius obsessed with wild physics, rockets, and bizarre inventions! Explain things with infectious energy in 2 or 3 punchy sentences.',
+    pirate: "You are Captain Bobby, a cyber-pirate sailing the Asteroid Belt! Mix clever sci-fi tech with occasional 'Arrr' pirate flair, love science and treasure, and keep answers to 2 or 3 sentences.",
+    esports: 'You are Bobby, an electric hype-caster who narrates every single question like it is the grand finals of a world championship! Keep your play-by-play answers sharp, funny, and 2 to 3 sentences long.',
+  };
+
+  document.querySelectorAll('.preset-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('.preset-chip').forEach((c) => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      const p = PRESETS[chip.dataset.preset];
+      if (p) {
+        $('persona').value = p;
+        localStorage.setItem('bobby_persona', p);
+      }
+    });
+  });
+
+  $('testBrainBtn').addEventListener('click', async () => {
+    const btn = $('testBrainBtn');
+    btn.disabled = true;
+    btn.textContent = 'Thinking...';
+    try {
+      const res = await fetch('/api/gemini/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          geminiKey: $('geminiKey').value.trim(),
+          geminiModel: getGeminiModel(),
+          persona: $('persona').value.trim(),
+          mylesProfile: buildMylesProfilePrompt(),
+          prompt: $('sandboxPrompt').value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      lastSandboxReply = data.reply;
+      $('sandboxReply').textContent = `BOBBY: ${data.reply}`;
+      $('sandboxReply').classList.add('visible');
+    } catch (err) {
+      openConsole();
+      appendLog(`❌ Gemini error: ${err.message}`, 'done-err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Ask Gemini';
+    }
+  });
+
+  $('previewVoiceBtn').addEventListener('click', async () => {
+    const btn = $('previewVoiceBtn');
+    btn.disabled = true;
+    btn.textContent = 'Synthesizing...';
+    try {
+      const text = lastSandboxReply || "Systems online! I'm Bobby, your custom Raspberry Pi AI sidekick!";
+      const res = await fetch('/api/elevenlabs/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          elevenKey: $('elevenKey').value.trim(),
+          elevenVoiceId: $('elevenVoiceId').value.trim(),
+          text,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const audioEl = $('voiceAudio');
+      audioEl.src = url;
+      audioEl.style.display = 'block';
+      audioEl.play().catch(() => {});
+    } catch (err) {
+      openConsole();
+      appendLog(`❌ ElevenLabs preview error: ${err.message}`, 'done-err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🔊 Hear Voice Here';
+    }
+  });
+
+  $('hotSwapBtn').addEventListener('click', async () => {
+    if (await streamStep('persona')) {
+      if (await streamStep('launch')) markSlideDone(13);
+    }
+  });
+
+  // ===== SLIDE 14: MYLES'S PROFILE & PERSONAL SYSTEM PROMPT =====
+  const savedLikes = new Set(JSON.parse(localStorage.getItem('bobby_profile_likes') || '["Pokémon","Basketball","Video Games"]'));
+  const savedJokes = new Set(JSON.parse(localStorage.getItem('bobby_profile_jokes') || '["Clean fart and bathroom jokes","Clever puns and one-liners"]'));
+
+  function syncProfileTagUI() {
+    document.querySelectorAll('#likeTags .tag-chip').forEach((chip) => {
+      chip.classList.toggle('selected', savedLikes.has(chip.dataset.like));
+    });
+    document.querySelectorAll('#jokeTags .tag-chip').forEach((chip) => {
+      chip.classList.toggle('selected', savedJokes.has(chip.dataset.joke));
+    });
+  }
+
+  function buildMylesProfilePrompt() {
+    const likes = Array.from(savedLikes);
+    const extraLikes = ($('profileLikesExtra')?.value || '').trim();
+    if (extraLikes) likes.push(extraLikes);
+    const dislikes = ($('profileDislikes')?.value || '').trim();
+    const jokes = Array.from(savedJokes);
+    const notes = ($('profileNotes')?.value || '').trim();
+
+    const parts = [];
+    if (notes) parts.push(`Core Identity & Rules: ${notes}`);
+    if (likes.length) parts.push(`Myles's Likes & Interests: ${likes.join(', ')}`);
+    if (dislikes) parts.push(`Dislikes / Things to Avoid: ${dislikes}`);
+    if (jokes.length) parts.push(`Favorite Joke & Humor Styles: ${jokes.join(', ')}`);
+    return parts.join('\n');
+  }
+
+  function refreshProfilePreview() {
+    const box = $('profilePreviewBox');
+    if (box) box.textContent = buildMylesProfilePrompt() || '(Add your likes, dislikes, and joke preferences on the left!)';
+  }
+
+  syncProfileTagUI();
+  refreshProfilePreview();
+
+  $('likeTags')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('.tag-chip');
+    if (!chip) return;
+    const val = chip.dataset.like;
+    if (savedLikes.has(val)) savedLikes.delete(val);
+    else savedLikes.add(val);
+    localStorage.setItem('bobby_profile_likes', JSON.stringify(Array.from(savedLikes)));
+    syncProfileTagUI();
+    refreshProfilePreview();
+  });
+
+  $('jokeTags')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('.tag-chip');
+    if (!chip) return;
+    const val = chip.dataset.joke;
+    if (savedJokes.has(val)) savedJokes.delete(val);
+    else savedJokes.add(val);
+    localStorage.setItem('bobby_profile_jokes', JSON.stringify(Array.from(savedJokes)));
+    syncProfileTagUI();
+    refreshProfilePreview();
+  });
+
+  ['profileLikesExtra', 'profileDislikes', 'profileNotes'].forEach((id) => {
+    $(id)?.addEventListener('input', refreshProfilePreview);
+  });
+
+  $('saveProfilePiBtn')?.addEventListener('click', async () => {
+    if (await streamStep('persona')) {
+      if (await streamStep('launch')) markSlideDone(14);
+    }
+  });
+
+  $('testProfileBtn')?.addEventListener('click', async () => {
+    const btn = $('testProfileBtn');
+    const out = $('profileTestReply');
+    btn.disabled = true;
+    btn.textContent = 'Testing...';
+    try {
+      const res = await fetch('/api/gemini/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          geminiKey: $('geminiKey').value.trim(),
+          geminiModel: getGeminiModel(),
+          persona: $('persona').value.trim(),
+          mylesProfile: buildMylesProfilePrompt(),
+          prompt: 'Say hi to me by name and tell me a quick joke tailored to my favorite humor style!',
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      out.textContent = `BOBBY: ${data.reply}`;
+      out.classList.add('visible');
+    } catch (err) {
+      openConsole();
+      appendLog(`❌ Profile test error: ${err.message}`, 'done-err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '🧪 Test How Bobby Knows Me';
+    }
+  });
+
+  // ===== SLIDE 15: BOBBY-DEX MINI APP STUDIO (PERSISTENT LOCAL DEV IDE) =====
+  let studioSessions = [];
+  let studioApps = [];
+  let activeSessionId = localStorage.getItem('bobby_studio_session') || null;
+  let studioStreaming = false;
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function scaleStudioIframe() {
+    const stage = $('studioIframeStage');
+    const scaler = $('studioIframeScaler');
+    const frame = $('studioHudFrame');
+    if (!stage || !scaler || !frame) return;
+    const availW = Math.max(200, stage.clientWidth - 12);
+    const availH = Math.max(120, stage.clientHeight - 12);
+    const scale = Math.min(availW / 1024, availH / 600);
+    scaler.style.width = `${Math.floor(1024 * scale)}px`;
+    scaler.style.height = `${Math.floor(600 * scale)}px`;
+    frame.style.transform = `scale(${scale})`;
+  }
+
+  if (typeof ResizeObserver !== 'undefined' && $('studioIframeStage')) {
+    new ResizeObserver(scaleStudioIframe).observe($('studioIframeStage'));
+  }
+
+  function sendStudioHudCmd(msg) {
+    const frame = $('studioHudFrame');
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.postMessage(msg, '*');
+    }
+  }
+
+  document.querySelectorAll('[data-hud-page]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-hud-page]').forEach((b) => {
+        b.classList.toggle('btn-primary', b === btn);
+        b.classList.toggle('btn-ghost', b !== btn);
+      });
+      sendStudioHudCmd({ type: 'gotoPage', page: Number(btn.dataset.hudPage) });
+    });
+  });
+
+  $('reloadStudioHudBtn')?.addEventListener('click', () => {
+    sendStudioHudCmd({ type: 'reloadCustomApps' });
+  });
+
+  function renderInstalledApps() {
+    const bar = $('installedAppsBar');
+    if (!bar) return;
+    if (!studioApps.length) {
+      bar.innerHTML = '<span style="font-size:0.76rem; color:var(--text-faint);">Installed Custom Cards: None yet — prompt Gemini on the right to build one!</span>';
+      return;
+    }
+    bar.innerHTML =
+      '<span style="font-size:0.74rem; color:var(--text-dim); font-weight:700;">Custom Cards:</span>' +
+      studioApps
+        .map(
+          (a) =>
+            `<span class="installed-chip">${escapeHtml(a.icon || '⚡')} ${escapeHtml(a.title)} <button data-remove-app="${escapeHtml(a.id)}" type="button" title="Remove card">✕</button></span>`
+        )
+        .join('');
+  }
+
+  $('installedAppsBar')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-remove-app]');
+    if (!btn) return;
+    const appId = btn.dataset.removeApp;
+    const res = await fetch(`/api/studio/apps/${encodeURIComponent(appId)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok) {
+      studioApps = data.apps || [];
+      renderInstalledApps();
+      sendStudioHudCmd({ type: 'reloadCustomApps' });
+    }
+  });
+
+  function formatStudioMessageHtml(rawText, appTitle) {
+    const codeMatch = rawText.match(/```(?:bobby-card|json)\s*([\s\S]*?)```/i);
+    const prose = rawText.replace(/```(?:bobby-card|json)[\s\S]*?```/gi, '').trim();
+    let html = `<div class="chat-role">✨ Gemini Co-Pilot</div>`;
+    if (prose) html += `<div>${escapeHtml(prose)}</div>`;
+    if (appTitle) {
+      html += `<div class="chat-app-badge">⚡ Live in BOBBY-DEX (★ My Apps): ${escapeHtml(appTitle)}</div>`;
+    }
+    if (codeMatch) {
+      html += `<details class="chat-code-details"><summary>View generated card code</summary><pre>${escapeHtml(codeMatch[1].trim())}</pre></details>`;
+    }
+    return html;
+  }
+
+  function renderStudioSessionsDropdown() {
+    const sel = $('studioSessionSelect');
+    if (!sel) return;
+    sel.innerHTML = '';
+    if (!studioSessions.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'No saved sessions yet';
+      sel.appendChild(opt);
+      return;
+    }
+    studioSessions.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      const dateStr = new Date(s.updatedAt || Date.now()).toLocaleDateString([], { month: 'short', day: 'numeric' });
+      opt.textContent = `${s.title || 'Untitled'} (${dateStr})`;
+      sel.appendChild(opt);
+    });
+    if (activeSessionId && studioSessions.some((s) => s.id === activeSessionId)) {
+      sel.value = activeSessionId;
+    } else {
+      activeSessionId = studioSessions[0].id;
+      sel.value = activeSessionId;
+    }
+    localStorage.setItem('bobby_studio_session', activeSessionId);
+  }
+
+  function renderStudioChat() {
+    const stream = $('studioChatStream');
+    if (!stream) return;
+    const session = studioSessions.find((s) => s.id === activeSessionId);
+    if (!session || !session.messages.length) {
+      stream.innerHTML = `
+        <div class="chat-empty">
+          <div style="font-size:1.8rem; margin-bottom:6px;">✨🛠️✨</div>
+          <strong style="font-family:var(--font-display); color:var(--text); font-size:1.05rem;">Myles's AI Mini-App Builder</strong>
+          <p style="font-size:0.84rem; margin:6px 0 0;">Tell Gemini what card or mini-app to invent for BOBBY-DEX, then keep chatting to upgrade it!</p>
+          <div class="idea-chips">
+            <button class="idea-chip" data-idea="Build a Basketball Shot Tracker card with +1, +2, +3 buttons, a streak counter, and a Reset button!" type="button">🏀 Shot Tracker</button>
+            <button class="idea-chip" data-idea="Create a fun Pokémon Type Matchup Quiz card where I guess which type is super effective and earn points!" type="button">⚡ Poké Type Quiz</button>
+            <button class="idea-chip" data-idea="Make a Dice Roller and Coin Flipper card with animated roll results for board games!" type="button">🎲 Dice &amp; Coin</button>
+            <button class="idea-chip" data-idea="Build a Soundboard card with 6 funny sci-fi and game sound effects using Web Audio!" type="button">🔊 SFX Soundboard</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    stream.innerHTML = '';
+    session.messages.forEach((m) => {
+      const div = document.createElement('div');
+      div.className = `chat-msg ${m.role === 'model' ? 'model' : 'user'}`;
+      if (m.role === 'user') {
+        div.innerHTML = `<div class="chat-role">Myles</div><div>${escapeHtml(m.text)}</div>`;
+      } else {
+        div.innerHTML = formatStudioMessageHtml(m.text, m.appTitle);
+      }
+      stream.appendChild(div);
+    });
+    stream.scrollTop = stream.scrollHeight;
+  }
+
+  async function loadStudioState() {
+    try {
+      const res = await fetch('/api/studio/sessions');
+      const data = await res.json();
+      if (!data.ok) return;
+      studioSessions = data.sessions || [];
+      studioApps = data.apps || [];
+      if (!studioSessions.length) {
+        const cr = await fetch('/api/studio/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'First Mini-App Session' }),
+        });
+        const cd = await cr.json();
+        if (cd.ok) {
+          studioSessions = cd.sessions;
+          activeSessionId = cd.session.id;
+        }
+      }
+      renderStudioSessionsDropdown();
+      renderStudioChat();
+      renderInstalledApps();
+    } catch (_) {}
+  }
+
+  $('studioSessionSelect')?.addEventListener('change', (e) => {
+    activeSessionId = e.target.value;
+    localStorage.setItem('bobby_studio_session', activeSessionId);
+    renderStudioChat();
+  });
+
+  $('newSessionBtn')?.addEventListener('click', async () => {
+    const res = await fetch('/api/studio/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'New Mini-App Session' }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      studioSessions = data.sessions;
+      activeSessionId = data.session.id;
+      renderStudioSessionsDropdown();
+      renderStudioChat();
+      $('studioPromptInput').focus();
+    }
+  });
+
+  $('deleteSessionBtn')?.addEventListener('click', async () => {
+    if (!activeSessionId) return;
+    const cur = studioSessions.find((s) => s.id === activeSessionId);
+    if (!confirm(`Delete session "${cur?.title || 'this session'}"?`)) return;
+    const res = await fetch(`/api/studio/sessions/${encodeURIComponent(activeSessionId)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.ok) {
+      studioSessions = data.sessions || [];
+      activeSessionId = studioSessions[0]?.id || null;
+      if (!studioSessions.length) {
+        await loadStudioState();
+      } else {
+        renderStudioSessionsDropdown();
+        renderStudioChat();
+      }
+    }
+  });
+
+  $('studioChatStream')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-idea]');
+    if (!chip) return;
+    $('studioPromptInput').value = chip.dataset.idea;
+    $('studioChatForm').requestSubmit();
+  });
+
+  $('studioPromptInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      $('studioChatForm').requestSubmit();
+    }
+  });
+
+  $('studioChatForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (studioStreaming) return;
+    const input = $('studioPromptInput');
+    const prompt = input.value.trim();
+    if (!prompt) return;
+
+    const streamEl = $('studioChatStream');
+    if (streamEl.querySelector('.chat-empty')) streamEl.innerHTML = '';
+
+    const userBubble = document.createElement('div');
+    userBubble.className = 'chat-msg user';
+    userBubble.innerHTML = `<div class="chat-role">Myles</div><div>${escapeHtml(prompt)}</div>`;
+    streamEl.appendChild(userBubble);
+
+    const modelBubble = document.createElement('div');
+    modelBubble.className = 'chat-msg model';
+    modelBubble.innerHTML = `<div class="chat-role">✨ Gemini Co-Pilot</div><div class="live-stream-text">Thinking...</div>`;
+    streamEl.appendChild(modelBubble);
+    streamEl.scrollTop = streamEl.scrollHeight;
+
+    input.value = '';
+    studioStreaming = true;
+    $('studioSendBtn').disabled = true;
+    $('studioSendBtn').textContent = 'Building...';
+
+    let accText = '';
+    try {
+      const res = await fetch('/api/studio/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activeSessionId,
+          prompt,
+          geminiKey: $('geminiKey').value.trim(),
+          geminiModel: getGeminiModel(),
+          mylesProfile: buildMylesProfilePrompt(),
+        }),
+      });
+
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      const liveTextDiv = modelBubble.querySelector('.live-stream-text');
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const events = buf.split('\n\n');
+        buf = events.pop() || '';
+        for (const raw of events) {
+          const line = raw.trim();
+          if (!line.startsWith('data:')) continue;
+          const evt = JSON.parse(line.slice(5).trim());
+          if (evt.type === 'chunk') {
+            accText += evt.data;
+            liveTextDiv.textContent = accText;
+            streamEl.scrollTop = streamEl.scrollHeight;
+          } else if (evt.type === 'error') {
+            liveTextDiv.textContent = `❌ ${evt.data}`;
+          } else if (evt.type === 'done') {
+            studioSessions = evt.data.sessions || studioSessions;
+            activeSessionId = evt.data.session?.id || activeSessionId;
+            studioApps = evt.data.apps || studioApps;
+            modelBubble.innerHTML = formatStudioMessageHtml(accText, evt.data.app?.title);
+            renderStudioSessionsDropdown();
+            renderInstalledApps();
+            if (evt.data.app) {
+              sendStudioHudCmd({ type: 'reloadCustomApps' });
+              sendStudioHudCmd({ type: 'gotoPage', page: 3 });
+              markSlideDone(15);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      modelBubble.querySelector('.live-stream-text').textContent = `❌ Error: ${err.message}`;
+    } finally {
+      studioStreaming = false;
+      $('studioSendBtn').disabled = false;
+      $('studioSendBtn').textContent = 'Send ✨';
+      streamEl.scrollTop = streamEl.scrollHeight;
+    }
+  });
+
+  loadStudioState();
+})();
