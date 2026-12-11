@@ -33,6 +33,7 @@ DEFAULT_CARDS = {
         {"id": "rem-1", "text": "Plug in USB mic & test 'Hey Bobby'", "time_hint": "Today", "done": False},
         {"id": "rem-2", "text": "Bring gym shoes for PE", "time_hint": "Tomorrow AM", "done": False},
     ],
+    "memories": [],
 }
 
 
@@ -51,7 +52,7 @@ class CardStore:
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
                     loaded = json.load(f)
-                for key in ("alarms", "timers", "homework", "reminders"):
+                for key in ("alarms", "timers", "homework", "reminders", "memories"):
                     loaded.setdefault(key, [])
                 return loaded
             except Exception as e:
@@ -235,6 +236,36 @@ class CardStore:
             self._save_unlocked(self._data)
         self._notify()
 
+    def remember_fact(self, fact: str, category: str = "personal"):
+        clean = (fact or "").strip()
+        if not clean:
+            return None
+        item = {
+            "id": f"mem-{uuid.uuid4().hex[:6]}",
+            "fact": clean,
+            "category": (category or "personal").strip().lower(),
+            "saved_at": time.strftime("%Y-%m-%d %H:%M"),
+        }
+        with self._lock:
+            mems = self._data.setdefault("memories", [])
+            # Avoid exact duplicates
+            if not any(m.get("fact", "").lower() == clean.lower() for m in mems):
+                mems.insert(0, item)
+                self._save_unlocked(self._data)
+        self._notify()
+        return item
+
+    def forget_fact(self, item_id: str = "", fact: str = ""):
+        needle = (fact or "").lower().strip()
+        with self._lock:
+            mems = self._data.setdefault("memories", [])
+            self._data["memories"] = [
+                m for m in mems
+                if not ((item_id and m.get("id") == item_id) or (needle and needle in str(m.get("fact", "")).lower()))
+            ]
+            self._save_unlocked(self._data)
+        self._notify()
+
     def apply_voice_action(self, action: dict):
         """Apply a structured voice action and optionally return a UI command dict to broadcast via SSE."""
         if not isinstance(action, dict):
@@ -248,6 +279,10 @@ class CardStore:
             self.add_reminder(action["text"], action.get("time_hint", "Today"))
         elif atype == "complete_reminder":
             self.complete_reminder(action.get("id", ""), action.get("text", ""))
+        elif atype == "remember_fact" and action.get("fact"):
+            self.remember_fact(action["fact"], action.get("category", "personal"))
+        elif atype == "forget_fact":
+            self.forget_fact(action.get("id", ""), action.get("fact", ""))
         elif atype == "add_alarm" and action.get("time"):
             self.add_alarm(action["time"], action.get("label", "Bobby Alarm"))
         elif atype == "toggle_alarm":
@@ -321,6 +356,10 @@ class CardStore:
                 "date": time.strftime("%A, %B %d, %Y"),
             }
 
+        if t == "query_memories":
+            mems = snap.get("memories", [])
+            return {"count": len(mems), "memories": mems}
+
         return {"error": f"Unknown built-in tool '{tool}' on '{app_id}'"}
 
     def context_summary(self) -> str:
@@ -333,11 +372,13 @@ class CardStore:
             f"[{t['id']}] {t.get('label', 'Timer')} ({max(0, int(t.get('end_ts', 0) - now_ts))}s left)"
             for t in snap.get("timers", [])
         ]
+        mems = [f"[{m['id']}] {m.get('fact', '')}" for m in snap.get("memories", [])]
         return (
             f"Current Homework Due: {hw or ['None']}\n"
             f"Current Reminders: {rem or ['None']}\n"
             f"Alarms: {alm or ['None']}\n"
-            f"Running Timers: {tmr or ['None']}"
+            f"Running Timers: {tmr or ['None']}\n"
+            f"Long-Term Saved Memories: {mems or ['None']}"
         )
 
 
@@ -650,6 +691,7 @@ class BobbyAssistant:
             '- [appId="builtin-alarms"] query_timers (Get all running timers and remaining seconds)',
             '- [appId="builtin-alarms"] query_alarms (Get all alarms and whether they are enabled)',
             '- [appId="builtin-clock"] get_current_time (Get exact current time and date)',
+            '- [appId="builtin-memory"] query_memories (Get all long-term saved facts and memories about Myles & family)',
         ]
         try:
             if os.path.exists(apps_path):
@@ -733,6 +775,8 @@ class BobbyAssistant:
             '- {"type": "complete_homework", "id": "optional", "title": "matching title"}\n'
             '- {"type": "add_reminder", "text": "...", "time_hint": "Today/Tonight/etc"}\n'
             '- {"type": "complete_reminder", "id": "optional", "text": "matching text"}\n'
+            '- {"type": "remember_fact", "fact": "e.g. Myles\'s birthday is May 12", "category": "personal|family|school|likes"} (USE THIS whenever Myles asks you to remember a fact, birthday, preference, or name!)\n'
+            '- {"type": "forget_fact", "id": "optional", "fact": "matching fact to forget"}\n'
             '- {"type": "add_alarm", "time": "HH:MM (24h)", "label": "..."}\n'
             '- {"type": "toggle_alarm", "id": "optional", "label": "optional", "enabled": true|false}\n'
             '- {"type": "delete_alarm", "id": "optional", "label": "matching label"}\n'

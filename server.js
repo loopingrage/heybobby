@@ -433,6 +433,50 @@ app.post('/api/stream-step', async (req, res) => {
       return res.end();
     }
 
+    if (step === 'autostart') {
+      send('status', 'Installing BOBBY-DEX auto-start script & desktop autostart entry on Pi...');
+      const homeRes = await runSSHCommand(ssh, 'echo -n $HOME');
+      const home = homeRes.stdout.trim();
+      await runSSHCommand(ssh, 'mkdir -p ~/.config/autostart ~/bobby');
+
+      const startScript = [
+        '#!/usr/bin/env bash',
+        '# Auto-launch Project BOBBY + BOBBY-DEX OS fullscreen kiosk on boot',
+        'sleep 4',
+        'pkill -f bobby_server.py || true',
+        'pkill -f "http://localhost:8080" || true',
+        'nohup "$HOME/bobby/venv/bin/python" -u "$HOME/bobby/bobby_server.py" > "$HOME/bobby/bobby.log" 2>&1 < /dev/null &',
+        'sleep 3',
+        'CHROME=$(which chromium-browser || which chromium || true)',
+        'if [ -n "$CHROME" ]; then',
+        '  exec "$CHROME" --kiosk --app=http://localhost:8080 --noerrdialogs --disable-infobars --disable-session-crashed-bubble --autoplay-policy=no-user-gesture-required > "$HOME/bobby/kiosk.log" 2>&1',
+        'fi',
+        '',
+      ].join('\n');
+
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=BOBBY-DEX OS',
+        'Comment=Auto-launch Project BOBBY AI Assistant Kiosk on boot',
+        `Exec=${home}/bobby/start_bobby.sh`,
+        'Terminal=false',
+        'X-GNOME-Autostart-enabled=true',
+        '',
+      ].join('\n');
+
+      await uploadFilesSFTP(ssh, {
+        [`${home}/bobby/start_bobby.sh`]: startScript,
+        [`${home}/.config/autostart/bobby-dex.desktop`]: desktopEntry,
+      });
+      await streamRun('chmod +x ~/bobby/start_bobby.sh && ls -l ~/bobby/start_bobby.sh ~/.config/autostart/bobby-dex.desktop');
+      send('done', {
+        ok: true,
+        message: 'Auto-Start enabled! Next time Myles plugs Bobby into the wall, BOBBY-DEX will boot straight into fullscreen!',
+      });
+      return res.end();
+    }
+
     if (step === 'stop') {
       send('status', 'Stopping BOBBY-DEX OS & Kiosk on Raspberry Pi...');
       await streamRun('pkill -f bobby_server.py || true; pkill -f "http://localhost:8080" || true; echo "Stopped BOBBY-DEX OS."');
@@ -1035,6 +1079,7 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
     const remList = (cards.reminders || []).filter((r) => !r.done).map((r) => `[${r.id}] ${r.text} (${r.time_hint})`);
     const almList = (cards.alarms || []).map((a) => `[${a.id}] ${a.time} - ${a.label} (${a.enabled ? 'ON' : 'OFF'})`);
     const tmrList = (cards.timers || []).map((t) => `[${t.id}] ${t.label} (${Math.max(0, Math.round((t.end_ts || 0) - nowSec))}s left)`);
+    const memList = (cards.memories || []).map((m) => `[${m.id}] ${m.fact}`);
 
     const customMcpLines = apps
       .map((a) => {
@@ -1056,12 +1101,14 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       `Reminders: ${remList.length ? remList.join(', ') : 'None'}`,
       `Alarms: ${almList.length ? almList.join(', ') : 'None'}`,
       `Running Timers: ${tmrList.length ? tmrList.join(', ') : 'None'}`,
+      `Long-Term Saved Memories: ${memList.length ? memList.join(' | ') : 'None'}`,
       '\n--- BUILT-IN MINI-MCP QUERY TOOLS ---',
       '- [appId="builtin-quests"] [QUERY] query_homework (Query full homework database; params={"range":"today|week|all","subject":"optional","include_done":"boolean"})',
       '- [appId="builtin-quests"] [QUERY] query_reminders (Query all reminders; params={"include_done":"boolean"})',
       '- [appId="builtin-alarms"] [QUERY] query_timers (Query running timers)',
       '- [appId="builtin-alarms"] [QUERY] query_alarms (Query alarms)',
       '- [appId="builtin-clock"] [QUERY] get_current_time (Get current time and date)',
+      '- [appId="builtin-memory"] [QUERY] query_memories (Get all saved long-term memories & facts about Myles and family)',
       customMcpLines.length ? `\n--- INSTALLED CUSTOM APPS (LIVE STATE & MINI-MCP TOOLS) ---\n${customMcpLines.join('\n')}` : '',
       '\nRespond ONLY with valid JSON matching ONE of these shapes:',
       'SHAPE A (when you want to query an app for data or run a [QUERY] tool BEFORE giving your final answer):',
@@ -1073,6 +1120,8 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       '- {"type":"complete_homework","id":"optional","title":"matching title"}',
       '- {"type":"add_reminder","text":"...","time_hint":"Today/Tonight/etc"}',
       '- {"type":"complete_reminder","id":"optional","text":"matching text"}',
+      '- {"type":"remember_fact","fact":"e.g. Myles\'s birthday is May 12","category":"personal|family|school|likes"} (ALWAYS use this when asked to remember a fact, birthday, name, or preference!)',
+      '- {"type":"forget_fact","id":"optional","fact":"matching fact to forget"}',
       '- {"type":"add_alarm","time":"HH:MM (24h)","label":"..."}',
       '- {"type":"toggle_alarm","id":"optional","label":"optional","enabled":true|false}',
       '- {"type":"delete_alarm","id":"optional","label":"matching label"}',

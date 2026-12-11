@@ -23,7 +23,8 @@
   let triggeredTimers = new Set();
   let ringInterval = null;
 
-  let cardsData = {
+  const SIM_CARDS_STORAGE_KEY = 'bobby_sim_cards_v1';
+  const DEFAULT_PREVIEW_CARDS = {
     alarms: [
       { id: 'alm-1', time: '07:15', label: 'Wake Up for School', enabled: true },
       { id: 'alm-2', time: '20:30', label: 'Pack Backpack', enabled: false },
@@ -37,7 +38,36 @@
       { id: 'rem-1', text: 'Test "Hey Bobby" wake word', time_hint: 'Today', done: false },
       { id: 'rem-2', text: 'Bring gym shoes for PE', time_hint: 'Tomorrow AM', done: false },
     ],
+    memories: [],
   };
+
+  function loadPreviewCards() {
+    const fresh = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_CARDS));
+    if (!IS_PREVIEW) return fresh;
+    try {
+      const raw = localStorage.getItem(SIM_CARDS_STORAGE_KEY);
+      if (!raw) return fresh;
+      const parsed = JSON.parse(raw);
+      return {
+        alarms: Array.isArray(parsed.alarms) ? parsed.alarms : fresh.alarms,
+        timers: Array.isArray(parsed.timers) ? parsed.timers.filter((t) => (t.end_ts || 0) > Date.now() / 1000 - 30) : [],
+        homework: Array.isArray(parsed.homework) ? parsed.homework : fresh.homework,
+        reminders: Array.isArray(parsed.reminders) ? parsed.reminders : fresh.reminders,
+        memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+      };
+    } catch (_) {
+      return fresh;
+    }
+  }
+
+  function savePreviewCards() {
+    if (!IS_PREVIEW) return;
+    try {
+      localStorage.setItem(SIM_CARDS_STORAGE_KEY, JSON.stringify(cardsData));
+    } catch (_) {}
+  }
+
+  let cardsData = loadPreviewCards();
 
   function escapeHtml(str) {
     return String(str || '')
@@ -432,6 +462,7 @@
       : '<div class="empty-state">No alarms set yet.</div>';
 
     updateLiveTimerPill();
+    savePreviewCards();
   }
 
   function updateLiveTimerPill() {
@@ -828,6 +859,10 @@
       const now = new Date();
       return { time: now.toLocaleTimeString(), date: now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) };
     }
+    if (t === 'query_memories') {
+      const mems = cardsData.memories || [];
+      return { count: mems.length, memories: mems };
+    }
     return { error: `Unknown built-in tool ${tool}` };
   }
 
@@ -899,6 +934,28 @@
         const needle = String(cmd.label || '').toLowerCase().trim();
         cardsData.alarms = (cardsData.alarms || []).filter((a) => !((cmd.id && a.id === cmd.id) || (needle && String(a.label || '').toLowerCase().includes(needle))));
         renderAllCards();
+        return;
+      }
+      if (t === 'remember_fact' && cmd.fact) {
+        const clean = String(cmd.fact).trim();
+        if (!Array.isArray(cardsData.memories)) cardsData.memories = [];
+        if (clean && !cardsData.memories.some((m) => String(m.fact || '').toLowerCase() === clean.toLowerCase())) {
+          cardsData.memories.unshift({
+            id: `mem-${Date.now().toString(36).slice(-6)}`,
+            fact: clean,
+            category: String(cmd.category || 'personal').toLowerCase(),
+            saved_at: new Date().toLocaleString(),
+          });
+          savePreviewCards();
+        }
+        return;
+      }
+      if (t === 'forget_fact') {
+        const needle = String(cmd.fact || '').toLowerCase().trim();
+        cardsData.memories = (cardsData.memories || []).filter(
+          (m) => !((cmd.id && m.id === cmd.id) || (needle && String(m.fact || '').toLowerCase().includes(needle)))
+        );
+        savePreviewCards();
         return;
       }
     }
@@ -1350,7 +1407,51 @@
     if (e.data.type === 'studioResponse' && e.data.entry) {
       renderResponseSummary(e.data.entry, true);
     }
+    if (e.data.type === 'factoryResetSimulator') {
+      factoryResetSimulator();
+    }
   });
+
+  function factoryResetSimulator() {
+    if (!IS_PREVIEW) return;
+    try {
+      localStorage.removeItem(SIM_CARDS_STORAGE_KEY);
+      localStorage.removeItem('bobby_hud_night');
+      localStorage.removeItem('bobby_hud_theme');
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('bobby_app_')) toRemove.push(k);
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (_) {}
+
+    cardsData = JSON.parse(JSON.stringify(DEFAULT_PREVIEW_CARDS));
+    latestResponse = null;
+    triggeredAlarms = new Set();
+    triggeredTimers = new Set();
+    Object.keys(reportedAppStates).forEach((k) => delete reportedAppStates[k]);
+    document.body.classList.remove('night-mode');
+    $('nightSwitch')?.classList.remove('on');
+    applyTheme('crimson');
+    closeOverlay();
+    toggleDrawer(false);
+    setVisualState('IDLE', '', false);
+    renderAllCards();
+    loadCustomApps();
+    if (IS_EMBEDDED) {
+      window.parent.postMessage({ type: 'bobbyStudioFactoryResetDone', cards: cardsData }, '*');
+    }
+  }
+
+  if (IS_PREVIEW && $('factoryResetSimBtn')) {
+    $('factoryResetSimBtn').style.display = 'block';
+    $('factoryResetSimBtn').addEventListener('click', () => {
+      if (confirm('Factory reset the BOBBY-DEX simulator?\n\nThis clears saved memories, conversation history, timers, homework/reminder edits, and custom app data back to fresh defaults (your API keys and installed apps code are kept safe).')) {
+        factoryResetSimulator();
+      }
+    });
+  }
 
   if (IS_EMBEDDED) {
     document.addEventListener('keydown', (e) => {

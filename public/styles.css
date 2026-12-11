@@ -1657,6 +1657,208 @@ code {
   display: inline-flex;
 }
 
+/* Live AI Pipeline Latency X-Ray Telemetry Strip (Slide 15) */
+.studio-xray-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(6, 11, 24, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.xray-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.xray-step.active {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.18);
+  color: #e0f2fe;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.35);
+}
+
+.xray-step.done {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+}
+
+.xray-arrow {
+  color: rgba(148, 163, 184, 0.45);
+}
+
+.xray-total {
+  margin-left: auto;
+  font-weight: 800;
+  color: #fde047;
+}
+
+/* Official Builder Certificate Celebration Modal */
+.cert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(4, 7, 17, 0.86);
+  backdrop-filter: blur(14px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.cert-backdrop.open {
+  display: flex;
+}
+
+.cert-confetti {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10051;
+}
+
+.cert-card {
+  position: relative;
+  z-index: 10052;
+  max-width: 660px;
+  width: 100%;
+  padding: 28px 32px;
+  border-radius: 26px;
+  background:
+    radial-gradient(circle at top left, rgba(56, 189, 248, 0.2), transparent 55%),
+    radial-gradient(circle at bottom right, rgba(168, 85, 247, 0.24), transparent 55%),
+    linear-gradient(145deg, #0b132b, #060a18);
+  border: 2px solid rgba(250, 204, 21, 0.72);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.75),
+    0 0 42px rgba(250, 204, 21, 0.25),
+    inset 0 0 24px rgba(56, 189, 248, 0.14);
+  text-align: center;
+  animation: slideReveal 0.35s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.cert-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cert-close:hover {
+  border-color: var(--coral);
+  color: #fda4af;
+}
+
+.cert-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.cert-badge-row img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.45));
+}
+
+.cert-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+  color: #fde047;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.cert-sub {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  margin-top: 6px;
+}
+
+.cert-names {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 800;
+  margin: 6px 0 12px;
+  background: linear-gradient(90deg, #38bdf8, #fde047, #f472b6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cert-desc {
+  font-size: 0.98rem;
+  line-height: 1.55;
+  color: #e2e8f0;
+  margin: 0 auto 16px;
+  max-width: 540px;
+}
+
+.cert-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.cert-chips span {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.cert-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
 .studio-grid.chat-collapsed .studio-chat-pane,
 .studio-grid.code-open .studio-chat-pane {
   display: none;

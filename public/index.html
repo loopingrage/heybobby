@@ -166,6 +166,8 @@
                 <div class="btn-row" style="margin-top:6px;">
                   <button id="dadConnectBtn" class="btn btn-emerald btn-sm" type="button">1. Test Pi Connection</button>
                   <button class="btn btn-amber btn-sm" data-deploy="prep-display" type="button">2. Disable Screen Blanking</button>
+                  <button id="prewarmNarrationsBtn" class="btn btn-hot btn-sm" type="button" title="Pre-generate &amp; cache all ElevenLabs slide narrations into .tts-cache/ for zero delay tomorrow!">⚡ 3. Pre-Warm All Narrations</button>
+                  <span id="prewarmStatus" style="font-family:var(--font-mono); font-size:0.76rem; color:var(--cyan);"></span>
                 </div>
               </div>
             </div>
@@ -996,14 +998,16 @@
         <div class="action-card" style="margin-bottom:0; flex:1; display:flex; flex-direction:column; justify-content:center;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
             <div class="btn-row">
-              <button class="btn btn-emerald btn-sm" data-deploy="code" type="button">1. Sync All Code to Pi</button>
-              <button class="btn btn-hot btn-sm" data-deploy="launch" type="button">2. 🚀 Launch BOBBY-DEX on Pi!</button>
-              <button class="btn btn-ghost btn-sm" data-deploy="logs" type="button">Read Logs</button>
+              <button class="btn btn-emerald btn-sm" data-deploy="code" type="button">1. Sync Code</button>
+              <button class="btn btn-hot btn-sm" data-deploy="launch" type="button">2. 🚀 Launch BOBBY-DEX!</button>
+              <button class="btn btn-amber btn-sm" data-deploy="autostart" type="button" title="Automatically launch BOBBY-DEX fullscreen whenever the Pi powers on">3. 🔌 Auto-Start on Boot</button>
+              <button class="btn btn-ghost btn-sm" data-deploy="logs" type="button">Logs</button>
               <button class="btn btn-danger btn-sm" data-deploy="stop" type="button">Stop</button>
             </div>
             <div class="btn-row">
-              <button id="toggleCodeBtn" class="btn btn-ghost btn-sm" type="button">&lt;/&gt; Source Code</button>
-              <a class="btn btn-ghost btn-sm" href="/hud/" target="_blank">Full 1024×600 ↗</a>
+              <button id="openBuilderCertBtn" class="btn btn-ghost btn-sm" type="button" title="Celebrate &amp; view Myles &amp; Papa's Builder Certificate">🏆 Certificate</button>
+              <button id="toggleCodeBtn" class="btn btn-ghost btn-sm" type="button">&lt;/&gt; Code</button>
+              <a class="btn btn-ghost btn-sm" href="/hud/" target="_blank">1024×600 ↗</a>
             </div>
           </div>
 
@@ -1172,16 +1176,12 @@
           <!-- LEFT PANE: MAXIMIZED REAL LIVE BOBBY-DEX ASSISTANT UI IFRAME -->
           <div class="studio-pane studio-viewport-pane">
             <div class="studio-bar">
-              <div class="btn-row" style="gap:5px;">
-                <button class="btn btn-ghost btn-sm" data-hud-page="0" type="button">Home</button>
-                <button class="btn btn-ghost btn-sm" data-hud-page="1" type="button">Quests</button>
-                <button class="btn btn-ghost btn-sm" data-hud-page="2" type="button">Alarms</button>
-                <button class="btn btn-primary btn-sm" data-hud-page="3" type="button">★ My Apps</button>
-              </div>
               <div class="btn-row" style="gap:6px;">
                 <button id="studioWakeBtn" class="btn btn-ghost btn-sm studio-wake-btn" type="button" title='Enable hands-free "Hey Bobby" wake word listening using your laptop mic'>👂 Hey Bobby: OFF</button>
                 <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">🔄</button>
                 <button id="studioFullscreenBtn" class="btn btn-ghost btn-sm" type="button" title="Full-screen BOBBY-DEX mode (press Esc to exit)">⛶</button>
+              </div>
+              <div class="btn-row" style="gap:6px;">
                 <button id="openStudioToolsBtn" class="btn btn-ghost btn-sm" type="button" title="Configure Bobby Mini-MCP tools, card state &amp; test voice queries">🔌 Tools</button>
                 <button id="pushGitStudioBtn" class="btn btn-amber btn-sm" type="button" style="display:none;" title="Commit &amp; push your custom apps to GitHub">⬆️ Push to Git</button>
                 <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push to Pi</button>
@@ -1192,9 +1192,12 @@
             <div id="studioIframeStage" class="studio-iframe-stage">
               <button id="studioExitFsBtn" class="studio-exit-fs-btn" type="button" title="Exit Full Screen (Esc)">✕ Exit Full Screen <kbd>Esc</kbd></button>
               <div id="studioIframeScaler" class="studio-iframe-scaler">
-                <iframe id="studioHudFrame" src="/hud/?page=3" title="Live BOBBY-DEX Assistant UI"></iframe>
+                <iframe id="studioHudFrame" src="/hud/?page=0" title="Live BOBBY-DEX Assistant UI"></iframe>
               </div>
             </div>
+
+            <!-- LIVE AI PIPELINE LATENCY X-RAY STRIP (APPEARS DURING VOICE TURNS!) -->
+            <div id="studioXrayBar" class="studio-xray-bar" style="display:none;"></div>
 
             <div id="installedAppsBar" class="installed-apps-bar"></div>
           </div>
@@ -1275,6 +1278,35 @@
       <div class="log-line log-status">Mission Control ready. Live Pi SSH output streams here whenever you run a test or deploy step.</div>
     </div>
   </section>
+
+  <!-- OFFICIAL BUILDER CERTIFICATE CELEBRATION MODAL (UNLOCKS ON LAUNCH!) -->
+  <div id="builderCertModal" class="cert-backdrop" aria-hidden="true">
+    <canvas id="confettiCanvas" class="cert-confetti"></canvas>
+    <div class="cert-card">
+      <button id="closeBuilderCertBtn" class="cert-close" type="button" title="Close">✕</button>
+      <div class="cert-badge-row">
+        <img src="/assets/pokemon/pikachu.png" alt="Pikachu" />
+        <div class="cert-kicker">⚡ OFFICIAL POKÉ-TECH HARDWARE CERTIFICATE ⚡</div>
+        <img src="/assets/pokemon/rotom.png" alt="Rotom" />
+      </div>
+      <div class="cert-sub">THIS CERTIFIES THAT</div>
+      <h2 class="cert-names">MYLES &amp; PAPA</h2>
+      <p class="cert-desc">
+        Successfully wired, coded, trained, and launched <strong>Project BOBBY</strong> — a real Raspberry Pi 4 AI Voice Assistant with offline wake word detection, Wit.ai speech ears, Google Gemini Mini-MCP intelligence, ElevenLabs custom voices, and <strong>BOBBY-DEX OS</strong>!
+      </p>
+      <div class="cert-chips">
+        <span>🔌 Raspberry Pi 4</span>
+        <span>👂 Local Wake Word</span>
+        <span>🧠 Gemini Mini-MCP</span>
+        <span>🗣️ ElevenLabs TTS</span>
+        <span>📟 BOBBY-DEX OS</span>
+      </div>
+      <div class="cert-footer">
+        <span id="certDateText">MISSION ACCOMPLISHED</span>
+        <button id="certCelebrateAgainBtn" class="btn btn-hot btn-sm" type="button">🎉 Pop More Confetti!</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

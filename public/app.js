@@ -395,7 +395,7 @@
     15: '15-mini-app-studio',
   };
   const HUD_TAB_SLUGS = ['home', 'quests', 'alarms', 'apps'];
-  let activeStudioHudPage = 3;
+  let activeStudioHudPage = 0;
 
   function parseRouteFromUrl() {
     const params = new URLSearchParams(window.location.search);
@@ -419,7 +419,7 @@
     }
 
     const rawTab = (params.get('tab') || '').trim().toLowerCase();
-    let hudPage = 3;
+    let hudPage = 0;
     if (rawTab) {
       const idx = HUD_TAB_SLUGS.indexOf(rawTab);
       if (idx >= 0) hudPage = idx;
@@ -434,7 +434,7 @@
       url.hash = '';
       url.searchParams.set('slide', SLIDE_SLUGS[currentSlide] || String(currentSlide));
       if (currentSlide === 15) {
-        url.searchParams.set('tab', HUD_TAB_SLUGS[activeStudioHudPage] || 'apps');
+        url.searchParams.set('tab', HUD_TAB_SLUGS[activeStudioHudPage] || 'home');
       } else {
         url.searchParams.delete('tab');
       }
@@ -510,6 +510,10 @@
   // Keyboard Controls: Escape stops voice; Left/Right steps card-by-card & narrates!
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if ($('builderCertModal')?.classList.contains('open')) {
+        closeBuilderCertificate();
+        return;
+      }
       if (studioFullscreenActive) {
         setStudioFullscreen(false);
         return;
@@ -1267,7 +1271,10 @@
         if (step === 'code') markSlideDone(currentSlide);
         if (step === 'test-wit') markSlideDone(9);
         if (step === 'test-gemini' || step === 'test-tts') markSlideDone(11);
-        if (step === 'launch') markSlideDone(12);
+        if (step === 'launch') {
+          markSlideDone(12);
+          if (currentSlide === 12) setTimeout(() => openBuilderCertificate(), 450);
+        }
         if (step === 'persona') markSlideDone(13);
       }
       setBusy(false, succeeded ? `Finished [${step}]` : `Issue in [${step}]`);
@@ -1311,6 +1318,192 @@
       $('sshPass').focus();
     });
   }
+
+  // --- 1-Click Pre-Warm All ElevenLabs Narrations (Zero Delay Tomorrow!) ---
+  let prewarmAbort = false;
+  let prewarmRunning = false;
+  $('prewarmNarrationsBtn')?.addEventListener('click', async () => {
+    const btn = $('prewarmNarrationsBtn');
+    const statusEl = $('prewarmStatus');
+    if (prewarmRunning) {
+      prewarmAbort = true;
+      btn.textContent = 'Stopping...';
+      return;
+    }
+
+    const elevenKey = $('elevenKey')?.value.trim() || '';
+    if (!elevenKey) {
+      appendLog('⚠️ Add your ElevenLabs API Key on Slide 8 first before pre-warming narrations!', 'stderr');
+      openConsole();
+      return;
+    }
+
+    const bobbyVoiceId = $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
+    const mylesVoiceId = $('mylesVoiceSelect')?.value || 'TX3LPaxmHKxFdv7VOQHJ';
+
+    const jobs = [];
+    const seen = new Set();
+    const pushJob = (voiceId, text) => {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const key = `${voiceId}::${clean}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      jobs.push({ voiceId, text: clean });
+    };
+
+    // 1. All Slide 1 animated story beats
+    STORY_BEATS.forEach((b) => pushJob(b.speaker === 'myles' ? mylesVoiceId : bobbyVoiceId, b.text));
+    // 2. All Slide intros & info cards across Slides 2-14
+    document.querySelectorAll('[data-narrate-text]').forEach((el) => pushJob(bobbyVoiceId, el.dataset.rawText || el.textContent));
+    // 3. Hardware Map nodes (Slide 3) & Voice Pipeline stages (Slide 4)
+    Object.values(HW_INFO).forEach((info) => pushJob(bobbyVoiceId, info.body));
+    STAGES.forEach((st) => pushJob(bobbyVoiceId, st.body));
+
+    prewarmRunning = true;
+    prewarmAbort = false;
+    btn.textContent = '⏹ Stop Pre-Warm';
+    let cachedHits = 0;
+    let newlyGenerated = 0;
+    let failed = 0;
+
+    appendLog(`[Pre-Warm] Caching ${jobs.length} ElevenLabs narration clips into .tts-cache/...`, 'status');
+
+    for (let i = 0; i < jobs.length; i++) {
+      if (prewarmAbort) break;
+      const job = jobs[i];
+      if (statusEl) statusEl.textContent = `${i + 1} / ${jobs.length} (${cachedHits} cached, ${newlyGenerated} new)`;
+      try {
+        const res = await fetch('/api/elevenlabs/narrate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elevenKey, elevenVoiceId: job.voiceId, text: job.text }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (data.cached) cachedHits++;
+          else newlyGenerated++;
+        } else {
+          failed++;
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+
+    prewarmRunning = false;
+    btn.textContent = '⚡ 3. Pre-Warm All Narrations';
+    const summary = prewarmAbort
+      ? `Paused at ${cachedHits + newlyGenerated} / ${jobs.length}`
+      : `✅ Ready! ${cachedHits + newlyGenerated}/${jobs.length} clips cached${failed ? ` (${failed} failed)` : ''}`;
+    if (statusEl) statusEl.textContent = summary;
+    appendLog(`[Pre-Warm] ${summary}`, failed ? 'stderr' : 'done-ok');
+  });
+
+  // --- Official Poké-Tech Builder Certificate + Confetti Celebration (Slide 12) ---
+  let confettiRaf = null;
+  let confettiPieces = [];
+
+  function launchBuilderConfetti() {
+    const canvas = $('confettiCanvas');
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const ctx = canvas.getContext('2d');
+    const colors = ['#38bdf8', '#fde047', '#f472b6', '#34d399', '#a855f7', '#fb7185'];
+    confettiPieces = Array.from({ length: 130 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * canvas.height * 0.6,
+      w: 6 + Math.random() * 7,
+      h: 4 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 4,
+      vy: 2.4 + Math.random() * 4.2,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.22,
+      color: colors[Math.floor(Math.random() * colors.length)],
+    }));
+
+    if (confettiRaf) cancelAnimationFrame(confettiRaf);
+    const start = performance.now();
+    function step(now) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+      confettiPieces.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.04;
+        p.rot += p.vrot;
+        if (p.y < canvas.height + 30) alive = true;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      if (alive && now - start < 4800) {
+        confettiRaf = requestAnimationFrame(step);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        confettiRaf = null;
+      }
+    }
+    confettiRaf = requestAnimationFrame(step);
+  }
+
+  function playVictoryFanfare() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const t = ctx.currentTime + i * 0.11;
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.2, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+    } catch (_) {}
+  }
+
+  function openBuilderCertificate() {
+    const modal = $('builderCertModal');
+    if (!modal) return;
+    const dStr = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    if ($('certDateText')) $('certDateText').textContent = `AWARDED • ${dStr.toUpperCase()}`;
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    playVictoryFanfare();
+    launchBuilderConfetti();
+  }
+
+  function closeBuilderCertificate() {
+    const modal = $('builderCertModal');
+    if (!modal) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    if (confettiRaf) {
+      cancelAnimationFrame(confettiRaf);
+      confettiRaf = null;
+    }
+  }
+
+  $('openBuilderCertBtn')?.addEventListener('click', openBuilderCertificate);
+  $('closeBuilderCertBtn')?.addEventListener('click', closeBuilderCertificate);
+  $('certCelebrateAgainBtn')?.addEventListener('click', () => {
+    playVictoryFanfare();
+    launchBuilderConfetti();
+  });
+  $('builderCertModal')?.addEventListener('click', (e) => {
+    if (e.target === $('builderCertModal')) closeBuilderCertificate();
+  });
 
   // --- ONNX Drag & Drop Upload (Slide 9) ---
   const dropzone = $('onnxDropzone');
@@ -1834,6 +2027,16 @@
         { name: 'get_current_time', kind: 'query', description: 'Get exact current time and date', params: {}, enabled: true },
       ],
     },
+    {
+      id: 'builtin-memory',
+      title: "Bobby's Memory",
+      icon: '🧠',
+      builtIn: true,
+      target: 'home-clock',
+      tools: [
+        { name: 'query_memories', kind: 'query', description: 'List all saved long-term facts and memories about Myles & family', params: {}, enabled: true },
+      ],
+    },
   ];
 
   const studioAppStates = {}; // appId -> live state reported by api.reportState()
@@ -1985,7 +2188,9 @@
         ? { homework_count: (studioBuiltInCards?.homework || []).length, reminders_count: (studioBuiltInCards?.reminders || []).length }
         : app.id === 'builtin-alarms'
           ? { active_timers: (studioBuiltInCards?.timers || []).length, alarms: (studioBuiltInCards?.alarms || []).length }
-          : { time: new Date().toLocaleTimeString(), builtIn: true }
+          : app.id === 'builtin-memory'
+            ? { saved_count: (studioBuiltInCards?.memories || []).length, memories: (studioBuiltInCards?.memories || []).map((m) => m.fact) }
+            : { time: new Date().toLocaleTimeString(), builtIn: true }
       : studioAppStates[app.id] || null;
 
     const switcherHtml = `
@@ -2077,6 +2282,9 @@
         ${lastToolRunTrace ? `<div class="mcp-trace" style="margin-top:6px;">${escapeHtml(lastToolRunTrace)}</div>` : ''}
       </div>
       ${simHtml}
+      <div style="display:flex;justify-content:flex-end;padding-top:4px;border-top:1px solid rgba(148,163,184,0.14);">
+        <button class="btn btn-danger btn-sm" data-mcp-factory-reset type="button" style="font-size:0.74rem;padding:5px 11px;">🧹 Factory Reset Simulator</button>
+      </div>
     `;
   }
 
@@ -2215,6 +2423,13 @@
       return;
     }
 
+    if (e.target.closest('[data-mcp-factory-reset]')) {
+      if (confirm('Factory reset the BOBBY-DEX simulator?\n\nThis clears saved long-term memories, conversation history, timers, homework/reminder edits, and custom app runtime data back to fresh defaults (your API keys, Myles Profile, and installed apps code are kept safe).')) {
+        sendStudioHudCmd({ type: 'factoryResetSimulator' });
+      }
+      return;
+    }
+
     const delBtn = e.target.closest('[data-mcp-del]');
     if (delBtn && !app.builtIn) {
       const idx = Number(delBtn.dataset.mcpDel);
@@ -2328,6 +2543,7 @@
         appendLog(`[Mini-MCP Sim] ❌ ${err.message}`, 'done-err');
         openConsole();
       } finally {
+        await requestHudSnapshot();
         renderStudioToolsPanel(getInspectedAppObj());
       }
     }
@@ -2423,8 +2639,20 @@
     }
     if (e.data.type === 'bobbyStudioResetHistory') {
       studioVoiceHistory = [];
+      localStorage.removeItem(SIM_HISTORY_STORAGE_KEY);
       studioVoiceEntryNum = 1;
       appendLog('[Studio Voice] Cleared Bobby conversation memory.', 'status');
+    }
+    if (e.data.type === 'bobbyStudioFactoryResetDone') {
+      studioVoiceHistory = [];
+      localStorage.removeItem(SIM_HISTORY_STORAGE_KEY);
+      studioVoiceEntryNum = 1;
+      studioBuiltInCards = e.data.cards || null;
+      Object.keys(studioAppStates).forEach((k) => delete studioAppStates[k]);
+      lastToolRunTrace = '';
+      lastSimTrace = '';
+      appendLog('🧹 BOBBY-DEX Simulator reset to factory defaults (memories, cards, timers & app data cleared).', 'done-ok');
+      if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
     }
     if (e.data.type === 'bobbyStudioMuteChanged') {
       if (e.data.muted && studioWakeEnabled) stopStudioWakeWord();
@@ -2435,8 +2663,16 @@
   });
 
   // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + WIT.AI + GEMINI MINI-MCP + ELEVENLABS!) =====
+  const SIM_HISTORY_STORAGE_KEY = 'bobby_sim_voice_history_v1';
   let studioVoiceBusy = false;
-  let studioVoiceHistory = [];
+  let studioVoiceHistory = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SIM_HISTORY_STORAGE_KEY) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch (_) {
+      return [];
+    }
+  })();
   let studioVoiceEntryNum = 1;
   let studioVoiceCancelFn = null;
   let studioSpeakAudio = null;
@@ -2444,6 +2680,38 @@
   let studioWakeEnabled = false;
   let studioWakeRec = null;
   let studioWakeRestartTimer = null;
+
+  // Live AI Pipeline Latency X-Ray Telemetry Strip (Slide 15)
+  let xrayState = null;
+  function renderStudioXray(state) {
+    const bar = $('studioXrayBar');
+    if (!bar) return;
+    if (!state) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    const fmt = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
+    const parts = [];
+    const addPill = (icon, label, st, ms) => {
+      const cls = st === 'active' ? 'active' : st === 'done' ? 'done' : '';
+      const timeTxt = typeof ms === 'number' ? ` <strong>${fmt(ms)}</strong>` : st === 'active' ? ' …' : '';
+      parts.push(`<span class="xray-step ${cls}">${icon} ${label}${timeTxt}</span>`);
+    };
+
+    if (state.stt) addPill('🗣️', state.stt.label || 'Wit.ai', state.stt.status, state.stt.ms);
+    if (state.gemini) addPill('🧠', 'Gemini', state.gemini.status, state.gemini.ms);
+    if (state.tool) addPill('🔌', state.tool.name || 'Tool', state.tool.status, state.tool.ms);
+    if (state.tts) addPill('🔊', state.tts.label || 'ElevenLabs', state.tts.status, state.tts.ms);
+
+    const totalHtml =
+      typeof state.totalMs === 'number'
+        ? `<span class="xray-total">⚡ ${fmt(state.totalMs)}</span>`
+        : '';
+
+    bar.innerHTML = parts.join('<span class="xray-arrow">→</span>') + totalHtml;
+    bar.style.display = 'flex';
+  }
 
   function playStudioWakeChime(ascending = true) {
     try {
@@ -2616,7 +2884,7 @@
     });
   }
 
-  async function speakStudioBobbyVoice(spokenText) {
+  async function speakStudioBobbyVoice(spokenText, onAudioReady = null) {
     const elevenKey = $('elevenKey')?.value.trim() || '';
     const voiceId = $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -2628,6 +2896,7 @@
 
     if (elevenKey) {
       try {
+        const tStart = performance.now();
         const res = await fetch('/api/elevenlabs/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2635,6 +2904,7 @@
         });
         if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
         const blob = await res.blob();
+        if (onAudioReady) onAudioReady(performance.now() - tStart, 'ElevenLabs');
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         studioSpeakAudio = audio;
@@ -2667,6 +2937,7 @@
 
     // Fallback to browser SpeechSynthesis if no ElevenLabs key is set
     if ('speechSynthesis' in window) {
+      if (onAudioReady) onAudioReady(0, 'Browser TTS');
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(spokenText);
         u.onend = resolve;
@@ -2677,9 +2948,14 @@
     }
   }
 
-  async function runStudioBobbyPipeline(userPrompt, { speak = true } = {}) {
+  async function runStudioBobbyPipeline(userPrompt, { speak = true, xray = null } = {}) {
     const cleanPrompt = String(userPrompt || '').trim();
     if (!cleanPrompt) return;
+
+    const turnStart = performance.now();
+    xrayState = xray || {};
+    xrayState.gemini = { status: 'active' };
+    renderStudioXray(xrayState);
 
     sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: `"${cleanPrompt}" — scanning neural database...` });
     const traceLines = [`🗣️ Myles: "${cleanPrompt}"`];
@@ -2699,40 +2975,61 @@
         history: studioVoiceHistory,
       };
 
+      const g1Start = performance.now();
       const r1 = await fetch('/api/studio/simulate-ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(basePayload),
       });
       let d = await r1.json();
+      let geminiMs = performance.now() - g1Start;
       if (!r1.ok || !d.ok) throw new Error(d.error || `HTTP ${r1.status}`);
 
       if (d.mode === 'tool_call' && d.toolCall) {
+        xrayState.gemini = { status: 'done', ms: geminiMs };
+        xrayState.tool = { name: d.toolCall.tool, status: 'active' };
+        renderStudioXray(xrayState);
+
         traceLines.push(`🔌 Tool Call: ${d.toolCall.appId}.${d.toolCall.tool}(${JSON.stringify(d.toolCall.params || {})})`);
         sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: `Asking ${d.toolCall.appId} → ${d.toolCall.tool}()...` });
+        const tToolStart = performance.now();
         const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {});
+        xrayState.tool = { name: d.toolCall.tool, status: 'done', ms: performance.now() - tToolStart };
+        xrayState.gemini = { status: 'active' };
+        renderStudioXray(xrayState);
+
         traceLines.push(`📦 App Returned: ${JSON.stringify(toolRes.ok ? toolRes.result : { error: toolRes.error })}`);
+        const g2Start = performance.now();
         const r2 = await fetch('/api/studio/simulate-ask', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...basePayload, toolExchange: { toolCall: d.toolCall, result: toolRes } }),
         });
         d = await r2.json();
+        geminiMs += performance.now() - g2Start;
         if (!r2.ok || !d.ok) throw new Error(d.error || `HTTP ${r2.status}`);
       }
 
+      xrayState.gemini = { status: 'done', ms: geminiMs };
       if (d.action) {
         traceLines.push(`⚡ Action Fired: ${JSON.stringify(d.action)}`);
+        const tActStart = performance.now();
         if (d.action.type === 'app_command') {
           await invokeHudToolLive(d.action.appId, d.action.command, d.action.params || {});
+          xrayState.tool = { name: d.action.command, status: 'done', ms: performance.now() - tActStart };
         } else {
           sendStudioHudCmd({ type: 'uiCommand', data: d.action });
+          if (!xrayState.tool) xrayState.tool = { name: d.action.type, status: 'done', ms: performance.now() - tActStart };
         }
       }
+      renderStudioXray(xrayState);
 
       const spoken = d.spoken || 'Done!';
       studioVoiceHistory.push({ role: 'user', text: cleanPrompt }, { role: 'model', text: spoken });
       if (studioVoiceHistory.length > 12) studioVoiceHistory = studioVoiceHistory.slice(-12);
+      try {
+        localStorage.setItem(SIM_HISTORY_STORAGE_KEY, JSON.stringify(studioVoiceHistory));
+      } catch (_) {}
 
       const entry = {
         entry_num: studioVoiceEntryNum++,
@@ -2748,13 +3045,25 @@
       traceLines.push(`🤖 Bobby: "${spoken}"`);
       lastSimTrace = traceLines.join('\n');
       appendLog(`[Studio Voice] ${traceLines.join(' | ')}`, 'done-ok');
-      if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
+      if (activeCodeTab === 'tools' && inspectedAppId) {
+        await requestHudSnapshot();
+        renderStudioToolsPanel(getInspectedAppObj());
+      }
 
       sendStudioHudCmd({ type: 'studioResponse', entry });
       sendStudioHudCmd({ type: 'studioState', state: 'SPEAKING', subtitle: spoken });
 
       if (speak) {
-        await speakStudioBobbyVoice(spoken);
+        xrayState.tts = { label: $('elevenKey')?.value.trim() ? 'ElevenLabs' : 'Speech', status: 'active' };
+        renderStudioXray(xrayState);
+        await speakStudioBobbyVoice(spoken, (ttsMs, label) => {
+          xrayState.tts = { label, status: 'done', ms: ttsMs };
+          xrayState.totalMs = (xrayState.stt?.ms || 0) + (performance.now() - turnStart);
+          renderStudioXray(xrayState);
+        });
+      } else {
+        xrayState.totalMs = (xrayState.stt?.ms || 0) + (performance.now() - turnStart);
+        renderStudioXray(xrayState);
       }
       sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
     } catch (err) {
@@ -2790,6 +3099,7 @@
       playStudioWakeChime(true);
 
       let transcript = String(prefilledCommand || '').trim();
+      const xray = {};
       if (!transcript) {
         const witToken = $('witToken')?.value.trim() || '';
         sendStudioHudCmd({
@@ -2797,12 +3107,15 @@
           state: 'LISTENING',
           subtitle: witToken ? 'Listening via laptop mic (Wit.ai)...' : 'Listening via laptop mic...',
         });
+        xray.stt = { label: witToken ? 'Wit.ai' : 'Browser STT', status: 'active' };
+        renderStudioXray(xray);
 
         if (witToken) {
           const rec = await recordLaptopMicWav();
           if (rec.cancelled) return;
           if (!rec.wavBase64) throw new Error('No microphone audio captured.');
           sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Wit.ai...' });
+          const sttStart = performance.now();
           const sttRes = await fetch('/api/studio/voice-stt', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2811,10 +3124,18 @@
           const sttData = await sttRes.json();
           if (!sttRes.ok || !sttData.ok) throw new Error(sttData.error || `STT HTTP ${sttRes.status}`);
           transcript = (sttData.text || '').trim();
+          xray.stt = { label: 'Wit.ai', status: 'done', ms: performance.now() - sttStart };
+          renderStudioXray(xray);
         } else {
           appendLog('[Studio Voice] No Wit.ai token on Slide 8—using browser SpeechRecognition fallback.', 'stderr');
+          const sttStart = performance.now();
           transcript = (await transcribeBrowserFallback()).trim();
+          xray.stt = { label: 'Browser STT', status: 'done', ms: performance.now() - sttStart };
+          renderStudioXray(xray);
         }
+      } else {
+        xray.stt = { label: 'Wake Inline', status: 'done', ms: 0 };
+        renderStudioXray(xray);
       }
 
       if (!transcript) {
@@ -2823,7 +3144,7 @@
         return;
       }
 
-      await runStudioBobbyPipeline(transcript, { speak: true });
+      await runStudioBobbyPipeline(transcript, { speak: true, xray });
     } catch (err) {
       appendLog(`[Studio Voice] ❌ ${err.message}`, 'done-err');
       openConsole();
