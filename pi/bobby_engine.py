@@ -183,29 +183,215 @@ class CardStore:
             self._save_unlocked(self._data)
         self._notify()
 
+    def stop_timers(self, item_id: str = "", label: str = ""):
+        needle = (label or "").lower().strip()
+        with self._lock:
+            if item_id:
+                self._data["timers"] = [t for t in self._data["timers"] if t["id"] != item_id]
+            elif needle:
+                remaining = [t for t in self._data["timers"] if needle not in (t.get("label") or "").lower()]
+                if len(remaining) == len(self._data["timers"]):
+                    remaining = []
+                self._data["timers"] = remaining
+            else:
+                self._data["timers"] = []
+            self._save_unlocked(self._data)
+        self._notify()
+
+    def complete_homework(self, item_id: str = "", title: str = ""):
+        needle = (title or "").lower().strip()
+        with self._lock:
+            for item in self._data["homework"]:
+                if (item_id and item["id"] == item_id) or (needle and needle in (item.get("title") or "").lower()):
+                    item["done"] = True
+                    break
+            self._save_unlocked(self._data)
+        self._notify()
+
+    def complete_reminder(self, item_id: str = "", text: str = ""):
+        needle = (text or "").lower().strip()
+        with self._lock:
+            for item in self._data["reminders"]:
+                if (item_id and item["id"] == item_id) or (needle and needle in (item.get("text") or "").lower()):
+                    item["done"] = True
+                    break
+            self._save_unlocked(self._data)
+        self._notify()
+
+    def set_alarm_state(self, item_id: str = "", label: str = "", enabled=None, delete=False):
+        needle = (label or "").lower().strip()
+        with self._lock:
+            if delete:
+                self._data["alarms"] = [
+                    a for a in self._data["alarms"]
+                    if not ((item_id and a["id"] == item_id) or (needle and needle in (a.get("label") or "").lower()))
+                ]
+            else:
+                for item in self._data["alarms"]:
+                    if (item_id and item["id"] == item_id) or (needle and needle in (item.get("label") or "").lower()) or (not item_id and not needle):
+                        item["enabled"] = (not item["enabled"]) if enabled is None else bool(enabled)
+                        if item_id or needle:
+                            break
+            self._save_unlocked(self._data)
+        self._notify()
+
     def apply_voice_action(self, action: dict):
+        """Apply a structured voice action and optionally return a UI command dict to broadcast via SSE."""
         if not isinstance(action, dict):
-            return
+            return None
         atype = (action.get("type") or "").lower().strip()
         if atype == "add_homework" and action.get("title"):
             self.add_homework(action["title"], action.get("subject", "School"), action.get("due", "Soon"))
+        elif atype == "complete_homework":
+            self.complete_homework(action.get("id", ""), action.get("title", ""))
         elif atype == "add_reminder" and action.get("text"):
             self.add_reminder(action["text"], action.get("time_hint", "Today"))
+        elif atype == "complete_reminder":
+            self.complete_reminder(action.get("id", ""), action.get("text", ""))
         elif atype == "add_alarm" and action.get("time"):
             self.add_alarm(action["time"], action.get("label", "Bobby Alarm"))
+        elif atype == "toggle_alarm":
+            self.set_alarm_state(action.get("id", ""), action.get("label", ""), enabled=action.get("enabled"))
+        elif atype == "delete_alarm":
+            self.set_alarm_state(action.get("id", ""), action.get("label", ""), delete=True)
         elif atype == "start_timer" and action.get("minutes"):
             self.start_timer(action["minutes"], action.get("label", "Timer"))
+        elif atype in ("stop_timer", "cancel_timer"):
+            self.stop_timers(action.get("id", ""), action.get("label", ""))
+            return {"type": "dismiss_ring"}
+        elif atype in ("dismiss_alarm", "dismiss_ring", "stop_alarm"):
+            return {"type": "dismiss_ring"}
+        elif atype == "open_page":
+            page = int(action.get("page", 0))
+            return {"type": "open_page", "page": max(0, min(3, page))}
+        elif atype == "app_command" and action.get("appId") and action.get("command"):
+            return {
+                "type": "app_command",
+                "appId": str(action["appId"]),
+                "command": str(action["command"]),
+                "params": action.get("params") if isinstance(action.get("params"), dict) else {},
+            }
+        return None
+
+    def query_builtin_tool(self, app_id: str, tool: str, params: dict = None):
+        """Built-in Mini-MCP query tools so Bobby can inspect full card databases on demand."""
+        params = params if isinstance(params, dict) else {}
+        snap = self.snapshot()
+        t = (tool or "").lower().strip()
+
+        if t == "query_homework":
+            include_done = bool(params.get("include_done", False))
+            subject = str(params.get("subject") or "").lower().strip()
+            due_filter = str(params.get("range") or "all").lower().strip()
+            items = snap.get("homework", [])
+            if not include_done:
+                items = [h for h in items if not h.get("done")]
+            if subject:
+                items = [h for h in items if subject in str(h.get("subject", "")).lower()]
+            if due_filter == "today":
+                items = [h for h in items if "today" in str(h.get("due", "")).lower()]
+            return {"count": len(items), "range": due_filter, "homework": items}
+
+        if t == "query_reminders":
+            include_done = bool(params.get("include_done", False))
+            items = snap.get("reminders", [])
+            if not include_done:
+                items = [r for r in items if not r.get("done")]
+            return {"count": len(items), "reminders": items}
+
+        if t == "query_timers":
+            now_ts = time.time()
+            timers = [
+                {
+                    "id": tm.get("id"),
+                    "label": tm.get("label", "Timer"),
+                    "seconds_left": max(0, int(tm.get("end_ts", 0) - now_ts)),
+                }
+                for tm in snap.get("timers", [])
+            ]
+            return {"count": len(timers), "timers": timers}
+
+        if t == "query_alarms":
+            alarms = snap.get("alarms", [])
+            return {"count": len(alarms), "active_count": sum(1 for a in alarms if a.get("enabled")), "alarms": alarms}
+
+        if t == "get_current_time":
+            return {
+                "time": time.strftime("%I:%M:%S %p").lstrip("0"),
+                "date": time.strftime("%A, %B %d, %Y"),
+            }
+
+        return {"error": f"Unknown built-in tool '{tool}' on '{app_id}'"}
 
     def context_summary(self) -> str:
         snap = self.snapshot()
-        hw = [f"{h['title']} ({h['subject']}, due {h['due']})" for h in snap["homework"] if not h.get("done")]
-        rem = [f"{r['text']} ({r['time_hint']})" for r in snap["reminders"] if not r.get("done")]
-        alm = [f"{a['time']} - {a['label']}" for a in snap["alarms"] if a.get("enabled")]
+        now_ts = time.time()
+        hw = [f"[{h['id']}] {h['title']} ({h['subject']}, due {h['due']})" for h in snap["homework"] if not h.get("done")]
+        rem = [f"[{r['id']}] {r['text']} ({r['time_hint']})" for r in snap["reminders"] if not r.get("done")]
+        alm = [f"[{a['id']}] {a['time']} - {a['label']} ({'ON' if a.get('enabled') else 'OFF'})" for a in snap["alarms"]]
+        tmr = [
+            f"[{t['id']}] {t.get('label', 'Timer')} ({max(0, int(t.get('end_ts', 0) - now_ts))}s left)"
+            for t in snap.get("timers", [])
+        ]
         return (
             f"Current Homework Due: {hw or ['None']}\n"
             f"Current Reminders: {rem or ['None']}\n"
-            f"Active Alarms: {alm or ['None']}"
+            f"Alarms: {alm or ['None']}\n"
+            f"Running Timers: {tmr or ['None']}"
         )
+
+
+class AppToolBroker:
+    """Mini-MCP broker for BOBBY-DEX: stores live card state snapshots and handles two-way app tool queries."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._states = {}   # appId -> latest reported dict
+        self._pending = {}  # requestId -> {"event": Event, "result": any, "error": str|None}
+
+    def update_state(self, app_id: str, state: dict):
+        if not app_id:
+            return
+        with self._lock:
+            self._states[str(app_id)] = state if isinstance(state, dict) else {"value": state}
+
+    def get_states(self) -> dict:
+        with self._lock:
+            return json.loads(json.dumps(self._states))
+
+    def call_tool(self, app_id: str, tool: str, params: dict, emit_fn, timeout: float = 4.0) -> dict:
+        req_id = f"req-{uuid.uuid4().hex[:8]}"
+        ev = threading.Event()
+        with self._lock:
+            self._pending[req_id] = {"event": ev, "result": None, "error": None}
+
+        emit_fn({
+            "type": "app_tool_call",
+            "requestId": req_id,
+            "appId": str(app_id),
+            "tool": str(tool),
+            "params": params if isinstance(params, dict) else {},
+        })
+
+        signaled = ev.wait(timeout=timeout)
+        with self._lock:
+            entry = self._pending.pop(req_id, None)
+
+        if not signaled or not entry:
+            return {"ok": False, "error": f"App '{app_id}' did not respond to tool '{tool}' within {timeout}s."}
+        if entry.get("error"):
+            return {"ok": False, "error": str(entry["error"])}
+        return {"ok": True, "result": entry.get("result")}
+
+    def resolve_result(self, request_id: str, result=None, error=None) -> bool:
+        with self._lock:
+            entry = self._pending.get(str(request_id))
+            if not entry:
+                return False
+            entry["result"] = result
+            entry["error"] = error
+            entry["event"].set()
+            return True
 
 
 def resample_int16(samples: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
@@ -298,11 +484,13 @@ def parse_wit_response(text: str) -> str:
 
 
 class BobbyAssistant:
-    def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None):
+    def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None, on_ui_command=None, tool_broker=None):
         self.on_state_change = on_state_change
         self.on_audio_level = on_audio_level or (lambda lvl: None)
         self.on_response = on_response or (lambda payload: None)
+        self.on_ui_command = on_ui_command or (lambda payload: None)
         self.card_store = card_store or CardStore()
+        self.tool_broker = tool_broker or AppToolBroker()
 
         self.running = True
         self.muted = False
@@ -451,6 +639,60 @@ class BobbyAssistant:
         resp.raise_for_status()
         return parse_wit_response(resp.text).strip()
 
+    def _custom_apps_mcp_summary(self) -> str:
+        """Read hud/custom_apps.json + live reported card states to build Bobby's Mini-MCP tool & context manifest."""
+        apps_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hud", "custom_apps.json")
+        live_states = self.tool_broker.get_states()
+        lines = [
+            "--- BUILT-IN QUERY TOOLS (ASK FOR DATA NOT ON SCREEN) ---",
+            '- [appId="builtin-quests"] query_homework (Query homework database; params={"range":"today|week|all","subject":"optional","include_done":"boolean"})',
+            '- [appId="builtin-quests"] query_reminders (Query all reminders; params={"include_done":"boolean"})',
+            '- [appId="builtin-alarms"] query_timers (Get all running timers and remaining seconds)',
+            '- [appId="builtin-alarms"] query_alarms (Get all alarms and whether they are enabled)',
+            '- [appId="builtin-clock"] get_current_time (Get exact current time and date)',
+        ]
+        try:
+            if os.path.exists(apps_path):
+                with open(apps_path, "r", encoding="utf-8") as f:
+                    apps = json.load(f)
+                if isinstance(apps, list) and apps:
+                    custom_lines = []
+                    for app in apps:
+                        app_id = app.get("id")
+                        title = app.get("title", "App")
+                        target = app.get("target", "custom")
+                        # Support both new `tools` and legacy `voiceCommands`
+                        raw_tools = app.get("tools") or app.get("voiceCommands") or []
+                        enabled_tools = [t for t in raw_tools if isinstance(t, dict) and t.get("name") and t.get("enabled", True) is not False]
+                        state_obj = live_states.get(app_id)
+                        state_str = f" | Live State on Card: {json.dumps(state_obj)}" if state_obj else ""
+                        tool_parts = []
+                        for t in enabled_tools:
+                            kind = (t.get("kind") or "action").lower()
+                            desc = t.get("description", "")
+                            params = t.get("params") or {}
+                            pstr = f" params={json.dumps(params)}" if params else ""
+                            tool_parts.append(f"[{kind.upper()}] {t['name']} ({desc}{pstr})")
+                        if tool_parts or state_str:
+                            custom_lines.append(
+                                f'- App "{title}" [appId="{app_id}", target="{target}"]{state_str}'
+                                + (": " + "; ".join(tool_parts) if tool_parts else "")
+                            )
+                    if custom_lines:
+                        lines.append("\n--- INSTALLED CUSTOM APPS (LIVE STATE & MINI-MCP TOOLS) ---")
+                        lines.extend(custom_lines)
+        except Exception:
+            pass
+        return "\n".join(lines) + "\n"
+
+    def _execute_tool_call(self, tool_call: dict) -> dict:
+        app_id = str(tool_call.get("appId") or "").strip()
+        tool = str(tool_call.get("tool") or tool_call.get("command") or "").strip()
+        params = tool_call.get("params") if isinstance(tool_call.get("params"), dict) else {}
+        if app_id.startswith("builtin-"):
+            return {"ok": True, "result": self.card_store.query_builtin_tool(app_id, tool, params)}
+        return self.tool_broker.call_tool(app_id, tool, params, emit_fn=self.on_ui_command, timeout=4.0)
+
     def ask_gemini(self, user_text: str) -> dict:
         self.on_state_change("THINKING", f'"{user_text}" — scanning neural database...')
         if not self.gemini_client:
@@ -465,13 +707,20 @@ class BobbyAssistant:
             if self.myles_profile
             else ""
         )
+        mcp_block = self._custom_apps_mcp_summary()
 
         system_prompt = (
             f"{self.persona}\n"
             f"{profile_block}\n"
             f"--- USER'S CURRENT BOBBY-DEX CARDS ---\n"
-            f"{self.card_store.context_summary()}\n\n"
-            "Always respond with a valid JSON object matching this exact shape:\n"
+            f"{self.card_store.context_summary()}\n"
+            f"{mcp_block}\n"
+            "Always respond with a valid JSON object matching ONE of these two shapes:\n"
+            "SHAPE A — When you need to QUERY an app for data not shown on screen (or get a return value from a [QUERY] tool BEFORE answering):\n"
+            '{\n'
+            '  "tool_call": {"appId": "<appId>", "tool": "<tool_name>", "params": {...}}\n'
+            '}\n'
+            "SHAPE B — Your final response to Myles (after you have all data you need):\n"
             '{\n'
             '  "spoken": "Your fun, natural spoken reply (2-3 punchy sentences).",\n'
             '  "summary_title": "Short 3-6 word headline for the 7-inch Pokédex display",\n'
@@ -479,39 +728,71 @@ class BobbyAssistant:
             '  "bullets": ["Short key point 1 (max 10 words)", "Short key point 2 (max 10 words)"],\n'
             '  "action": null\n'
             '}\n'
-            "If the user asks to add homework, add a reminder, set an alarm, or start a timer, set `action` to one of:\n"
+            "For Shape B, if the user wants to control BOBBY-DEX cards, timers, alarms, pages, or custom [ACTION] tools, set `action` to ONE of:\n"
             '- {"type": "add_homework", "title": "...", "subject": "Math/Science/etc", "due": "Tomorrow/Fri/etc"}\n'
+            '- {"type": "complete_homework", "id": "optional", "title": "matching title"}\n'
             '- {"type": "add_reminder", "text": "...", "time_hint": "Today/Tonight/etc"}\n'
+            '- {"type": "complete_reminder", "id": "optional", "text": "matching text"}\n'
             '- {"type": "add_alarm", "time": "HH:MM (24h)", "label": "..."}\n'
+            '- {"type": "toggle_alarm", "id": "optional", "label": "optional", "enabled": true|false}\n'
+            '- {"type": "delete_alarm", "id": "optional", "label": "matching label"}\n'
             '- {"type": "start_timer", "minutes": 5, "label": "..."}\n'
+            '- {"type": "stop_timer", "id": "optional", "label": "optional (leave blank to stop all timers & silence ringing)"}\n'
+            '- {"type": "dismiss_ring"}\n'
+            '- {"type": "open_page", "page": 0|1|2|3} (0=Home, 1=Quests, 2=Alarms & Timers, 3=My Apps)\n'
+            '- {"type": "app_command", "appId": "<id>", "command": "<tool_name>", "params": {...}}\n'
         )
 
-        response = self.gemini_client.models.generate_content(
-            model=self.gemini_model,
-            contents=self._history,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.8,
-                response_mime_type="application/json",
-            ),
-        )
-        raw = (response.text or "").strip()
-        try:
-            parsed = json.loads(raw)
-            spoken = str(parsed.get("spoken") or raw).strip()
-            summary_title = str(parsed.get("summary_title") or "Bobby Response").strip()
-            category = str(parsed.get("category") or "CHAT").upper().strip()
-            bullets = [str(b).strip() for b in (parsed.get("bullets") or []) if str(b).strip()][:3]
-            action = parsed.get("action")
-        except Exception:
-            spoken = raw or "Whoa, my circuits blinked! Ask me that again?"
-            summary_title = "Bobby Transmission"
-            category = "CHAT"
-            bullets = [spoken[:90]]
-            action = None
+        # Up to 2 Mini-MCP tool query hops before producing final spoken reply
+        working_contents = list(self._history)
+        parsed = {}
+        raw = ""
+        for _hop in range(2):
+            response = self.gemini_client.models.generate_content(
+                model=self.gemini_model,
+                contents=working_contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.75,
+                    response_mime_type="application/json",
+                ),
+            )
+            raw = (response.text or "").strip()
+            try:
+                parsed = json.loads(raw)
+            except Exception:
+                parsed = {}
+                break
+
+            tool_call = parsed.get("tool_call")
+            if isinstance(tool_call, dict) and tool_call.get("appId") and (tool_call.get("tool") or tool_call.get("command")):
+                tname = tool_call.get("tool") or tool_call.get("command")
+                self.on_state_change("THINKING", f"Asking {tool_call.get('appId')} -> {tname}()...")
+                tool_res = self._execute_tool_call(tool_call)
+                working_contents.append(types.Content(role="model", parts=[types.Part.from_text(text=raw)]))
+                working_contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_text(
+                                text=f"MINI-MCP TOOL RESULT from {tool_call.get('appId')}.{tname}: {json.dumps(tool_res)}\nNow respond to Myles using SHAPE B with the exact answer!"
+                            )
+                        ],
+                    )
+                )
+                continue
+            break
+
+        spoken = str(parsed.get("spoken") or raw or "Whoa, my circuits blinked! Ask me that again?").strip()
+        summary_title = str(parsed.get("summary_title") or "Bobby Response").strip()
+        category = str(parsed.get("category") or "CHAT").upper().strip()
+        bullets = [str(b).strip() for b in (parsed.get("bullets") or []) if str(b).strip()][:3]
+        action = parsed.get("action")
 
         if action:
-            self.card_store.apply_voice_action(action)
+            ui_cmd = self.card_store.apply_voice_action(action)
+            if ui_cmd:
+                self.on_ui_command(ui_cmd)
 
         self._history.append(types.Content(role="model", parts=[types.Part.from_text(text=spoken)]))
 

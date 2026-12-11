@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-from bobby_engine import BobbyAssistant, CardStore
+from bobby_engine import AppToolBroker, BobbyAssistant, CardStore
 
 HOST = "0.0.0.0"
 PORT = int(os.getenv("BOBBY_HUD_PORT", "8080"))
@@ -55,14 +55,20 @@ class BobbyAppRuntime:
         self._last_level_push = 0.0
 
         self.cards = CardStore(on_change=self._on_cards)
+        self.broker = AppToolBroker()
         self.assistant = BobbyAssistant(
             on_state_change=self._on_state,
             on_audio_level=self._on_level,
             on_response=self._on_response,
             card_store=self.cards,
+            on_ui_command=self._on_ui_command,
+            tool_broker=self.broker,
         )
         self.worker = threading.Thread(target=self.assistant.run_loop, daemon=True)
         self.worker.start()
+
+    def _on_ui_command(self, cmd: dict):
+        self.bus.publish("ui_command", cmd)
 
     def _on_state(self, state: str, subtitle: str):
         self.state = state
@@ -202,6 +208,17 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": "Empty prompt"}, 400)
             RUNTIME.assistant.ask_text_async(prompt)
             return self._send_json({"ok": True})
+
+        if req_path == "/api/apps/state":
+            app_id = str(body.get("appId") or "").strip()
+            if app_id:
+                RUNTIME.broker.update_state(app_id, body.get("state") or {})
+            return self._send_json({"ok": True})
+
+        if req_path == "/api/apps/tool-result":
+            req_id = str(body.get("requestId") or "").strip()
+            resolved = RUNTIME.broker.resolve_result(req_id, result=body.get("result"), error=body.get("error"))
+            return self._send_json({"ok": resolved})
 
         if req_path == "/api/cards/homework":
             item = RUNTIME.cards.add_homework(

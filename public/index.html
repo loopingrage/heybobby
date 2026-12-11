@@ -1157,9 +1157,9 @@
       <!-- SLIDE 15: BOBBY-DEX MINI APP STUDIO (GEMINI DEV IDE!) -->
       <!-- ===================================================== -->
       <section class="slide" data-index="15">
-        <div class="slide-hero" style="margin-bottom:8px;">
+        <div class="slide-hero studio-hero">
           <div>
-            <div class="kicker violet" style="margin-bottom:4px;">SLIDE 15 OF 15 // MYLES'S MINI DEV STUDIO</div>
+            <div class="kicker violet" style="margin-bottom:2px;">SLIDE 15 OF 15 // MYLES'S MINI DEV STUDIO</div>
             <h1>BOBBY-DEX Custom Card &amp; App Studio</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(244, 114, 182, 0.42);">
@@ -1168,9 +1168,9 @@
           </div>
         </div>
 
-        <div class="studio-grid">
-          <!-- LEFT PANE: REAL LIVE BOBBY-DEX ASSISTANT UI IFRAME -->
-          <div class="studio-pane">
+        <div id="studioGrid" class="studio-grid">
+          <!-- LEFT PANE: MAXIMIZED REAL LIVE BOBBY-DEX ASSISTANT UI IFRAME -->
+          <div class="studio-pane studio-viewport-pane">
             <div class="studio-bar">
               <div class="btn-row" style="gap:5px;">
                 <button class="btn btn-ghost btn-sm" data-hud-page="0" type="button">Home</button>
@@ -1180,7 +1180,10 @@
               </div>
               <div class="btn-row" style="gap:6px;">
                 <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">🔄</button>
-                <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push Apps to Pi</button>
+                <button id="openStudioToolsBtn" class="btn btn-ghost btn-sm" type="button" title="Configure Bobby Mini-MCP tools, card state &amp; test voice queries">🔌 Tools</button>
+                <button id="pushGitStudioBtn" class="btn btn-amber btn-sm" type="button" style="display:none;" title="Commit &amp; push your custom apps to GitHub">⬆️ Push to Git</button>
+                <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push to Pi</button>
+                <button id="expandStudioChatBtn" class="btn btn-hot btn-sm studio-expand-chat-btn" type="button" title="Show Gemini Co-Pilot Chat">« Show Chat</button>
               </div>
             </div>
 
@@ -1193,20 +1196,45 @@
             <div id="installedAppsBar" class="installed-apps-bar"></div>
           </div>
 
-          <!-- RIGHT PANE: PERSISTENT GEMINI DEV CHAT (LIKE GEMINI.GOOGLE.COM) -->
-          <div class="studio-pane">
-            <div class="studio-bar">
-              <select id="studioSessionSelect" class="session-select" title="Switch or resume a saved build session"></select>
-              <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button">+ New</button>
-              <button id="deleteSessionBtn" class="btn btn-danger btn-sm" type="button" title="Delete current session">🗑</button>
+          <!-- RIGHT COLUMN: CODE INSPECTOR (ABOVE CHAT) + SLIM COLLAPSIBLE GEMINI CHAT -->
+          <div id="studioRightCol" class="studio-right-col">
+            <!-- SYNTAX-HIGHLIGHTED CARD CODE VIEWER (OPENS ABOVE CHAT ON CARD CLICK) -->
+            <div id="studioCodeDrawer" class="studio-pane studio-code-drawer">
+              <div class="code-drawer-head">
+                <div id="studioCodeTitle" class="code-drawer-title">⚡ Card Code</div>
+                <div class="code-drawer-controls">
+                  <div class="code-tabs" id="studioCodeTabs">
+                    <button class="code-tab active" data-code-tab="tools" type="button">🔌 Tools</button>
+                    <button class="code-tab" data-code-tab="html" type="button">HTML</button>
+                    <button class="code-tab" data-code-tab="css" type="button">CSS</button>
+                    <button class="code-tab" data-code-tab="js" type="button">JS</button>
+                    <button class="code-tab" data-code-tab="json" type="button">JSON</button>
+                  </div>
+                  <button id="copyStudioCodeBtn" class="btn btn-ghost btn-sm code-icon-btn" type="button" title="Copy code">📋</button>
+                  <button id="closeStudioCodeBtn" class="btn btn-ghost btn-sm code-close-btn" type="button" title="Hide inspector">✕</button>
+                </div>
+              </div>
+              <pre id="studioCodePre" class="code-hl-pre"><code id="studioCodeContent"></code></pre>
+              <div id="studioToolsPanel" class="tools-mcp-panel" style="display:none;"></div>
+              <div id="studioVoiceBar" class="code-voice-bar"></div>
             </div>
 
-            <div id="studioChatStream" class="chat-stream"></div>
+            <!-- SLIM PERSISTENT GEMINI DEV CHAT -->
+            <div id="studioChatPane" class="studio-pane studio-chat-pane">
+              <div class="studio-bar studio-chat-bar">
+                <select id="studioSessionSelect" class="session-select" title="Switch or resume a saved build session"></select>
+                <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button" title="Start a new session">+ New</button>
+                <button id="deleteSessionBtn" class="btn btn-danger btn-sm" type="button" title="Delete current session">🗑</button>
+                <button id="collapseStudioChatBtn" class="btn btn-ghost btn-sm" type="button" title="Collapse chat to maximize app viewport">»</button>
+              </div>
 
-            <form id="studioChatForm" class="chat-composer">
-              <textarea id="studioPromptInput" placeholder="Ask Gemini to build or tweak a card (e.g. 'Build a basketball shot tracker with a high score!')..."></textarea>
-              <button id="studioSendBtn" class="btn btn-hot btn-sm" type="submit">Send ✨</button>
-            </form>
+              <div id="studioChatStream" class="chat-stream"></div>
+
+              <form id="studioChatForm" class="chat-composer">
+                <textarea id="studioPromptInput" placeholder="Ask Gemini to build or tweak a card..."></textarea>
+                <button id="studioSendBtn" class="btn btn-hot btn-sm" type="submit">Send ✨</button>
+              </form>
+            </div>
           </div>
         </div>
       </section>

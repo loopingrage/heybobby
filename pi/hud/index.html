@@ -43,7 +43,7 @@
     <section class="page" data-page="0">
       <div class="home-grid">
         <!-- Hero Clock & Live Activity Card -->
-        <div class="glass-card clock-card">
+        <div id="homeClockCard" class="glass-card clock-card">
           <div class="clock-kicker">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2.2" />
@@ -68,6 +68,8 @@
               <span id="liveTimerLabel" style="font-size:0.74rem; opacity:0.85;"></span>
             </div>
           </div>
+
+          <div id="homeClockMods" class="card-mods-slot"></div>
         </div>
 
         <!-- Right Glanceable Stack -->
@@ -86,6 +88,7 @@
               <span id="glanceFootLeft">Tap to view Quests</span>
               <span id="glanceFootRight">→</span>
             </div>
+            <div id="homeGlanceMods" class="card-mods-slot"></div>
           </div>
 
           <!-- Compact Voice-First Tap-to-Talk Companion Card -->
@@ -115,7 +118,7 @@
     <!-- PAGE 2: HOMEWORK QUESTS & REMINDERS (SWIPE LEFT) -->
     <section class="page" data-page="1">
       <div class="page-grid-2">
-        <div class="section-card">
+        <div id="questsCard" class="section-card">
           <div class="section-head">
             <div class="section-title" style="color: #6ee7b7;">
               <span>Homework Due</span>
@@ -124,6 +127,7 @@
             <button class="add-pill-btn" data-open-modal="homework" type="button">+ Add</button>
           </div>
           <div id="homeworkList" class="scroll-list"></div>
+          <div id="questsMods" class="card-mods-slot"></div>
         </div>
 
         <div class="section-card">
@@ -160,7 +164,7 @@
           <div id="timersList" class="scroll-list"></div>
         </div>
 
-        <div class="section-card">
+        <div id="alarmsCard" class="section-card">
           <div class="section-head">
             <div class="section-title" style="color: #fca5a5;">
               <span>Alarms</span>
@@ -169,6 +173,7 @@
             <button class="add-pill-btn" data-open-modal="alarm" type="button">+ Alarm</button>
           </div>
           <div id="alarmsList" class="scroll-list"></div>
+          <div id="alarmsMods" class="card-mods-slot"></div>
         </div>
       </div>
     </section>

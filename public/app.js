@@ -376,7 +376,77 @@
     updateProgress();
   }
 
-  function goSlide(idx, triggerAutoIntro = true) {
+  const SLIDE_SLUGS = {
+    0: 'papa-prep',
+    1: '1-intro',
+    2: '2-meet-bobby',
+    3: '3-hardware-map',
+    4: '4-voice-pipeline',
+    5: '5-wifi-ssh',
+    6: '6-sound-drivers',
+    7: '7-python-toolkit',
+    8: '8-cloud-keys',
+    9: '9-bobby-ears',
+    10: '10-hey-bobby',
+    11: '11-bobby-brain',
+    12: '12-launch-bobby',
+    13: '13-voice-lab',
+    14: '14-about-myles',
+    15: '15-mini-app-studio',
+  };
+  const HUD_TAB_SLUGS = ['home', 'quests', 'alarms', 'apps'];
+  let activeStudioHudPage = 3;
+
+  function parseRouteFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const rawSlide = (params.get('slide') || window.location.hash.replace(/^#/, '') || '').trim().toLowerCase();
+    let slide = 1;
+    if (rawSlide) {
+      if (rawSlide === 'papa-prep' || rawSlide === '0' || rawSlide === 'slide-0') {
+        slide = 0;
+      } else {
+        const slugMatch = Object.entries(SLIDE_SLUGS).find(([, slug]) => slug === rawSlide);
+        if (slugMatch) {
+          slide = Number(slugMatch[0]);
+        } else {
+          const numMatch = rawSlide.match(/(\d+)/);
+          if (numMatch) {
+            const n = Number(numMatch[1]);
+            if (n >= 0 && n <= TOTAL_SLIDES) slide = n;
+          }
+        }
+      }
+    }
+
+    const rawTab = (params.get('tab') || '').trim().toLowerCase();
+    let hudPage = 3;
+    if (rawTab) {
+      const idx = HUD_TAB_SLUGS.indexOf(rawTab);
+      if (idx >= 0) hudPage = idx;
+      else if (/^[0-3]$/.test(rawTab)) hudPage = Number(rawTab);
+    }
+    return { slide, hudPage };
+  }
+
+  function syncUrlToAddressBar(push = false) {
+    try {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      url.searchParams.set('slide', SLIDE_SLUGS[currentSlide] || String(currentSlide));
+      if (currentSlide === 15) {
+        url.searchParams.set('tab', HUD_TAB_SLUGS[activeStudioHudPage] || 'apps');
+      } else {
+        url.searchParams.delete('tab');
+      }
+      const nextUrl = `${url.pathname}${url.search}`;
+      const curUrl = `${window.location.pathname}${window.location.search}`;
+      if (nextUrl === curUrl) return;
+      if (push) history.pushState({ slide: currentSlide, hudPage: activeStudioHudPage }, '', nextUrl);
+      else history.replaceState({ slide: currentSlide, hudPage: activeStudioHudPage }, '', nextUrl);
+    } catch (_) {}
+  }
+
+  function goSlide(idx, triggerAutoIntro = true, opts = {}) {
     stopNarration();
     stopStoryAnimation();
     clearCardFocus();
@@ -386,6 +456,7 @@
 
     slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
     stepBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.slide) === currentSlide));
+    document.querySelector('.stage')?.classList.toggle('studio-mode', currentSlide === 15);
 
     $('slideCounter').textContent =
       currentSlide === 0 ? 'PRE-FLIGHT • PAPA HOMEWORK' : `SLIDE ${currentSlide} OF ${TOTAL_SLIDES}`;
@@ -394,6 +465,10 @@
     $('nextSlideBtn').textContent = currentSlide === TOTAL_SLIDES ? 'Build Complete! 🎉' : 'Next Slide →';
     updateProgress();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (!opts.skipUrl) {
+      syncUrlToAddressBar(!opts.replaceUrl);
+    }
 
     const steps = getSlideSteps(currentSlide);
     if (steps.length && steps[0].box) {
@@ -404,13 +479,22 @@
       setTimeout(() => narrateCurrentSlideIntro(), 260);
     }
     if (currentSlide === 15) {
+      const targetHudPage = typeof opts.hudPage === 'number' ? opts.hudPage : activeStudioHudPage;
+      activeStudioHudPage = targetHudPage;
       setTimeout(() => {
         scaleStudioIframe();
         loadStudioState();
-        sendStudioHudCmd({ type: 'gotoPage', page: 3 });
+        setStudioHudPageActive(targetHudPage);
+        sendStudioHudCmd({ type: 'gotoPage', page: targetHudPage });
       }, 80);
     }
   }
+
+  window.addEventListener('popstate', () => {
+    const route = parseRouteFromUrl();
+    activeStudioHudPage = route.hudPage;
+    goSlide(route.slide, false, { skipUrl: true, hudPage: route.hudPage });
+  });
 
   stepBtns.forEach((btn) => btn.addEventListener('click', () => goSlide(Number(btn.dataset.slide), true)));
   $('prevSlideBtn').addEventListener('click', () => goSlide(currentSlide - 1, true));
@@ -816,8 +900,7 @@
     dot.addEventListener('click', () => playStoryFrom(Number(dot.dataset.beat)));
   });
 
-  // Start cleanly on Slide 1 (Opening Cartoon!)
-  goSlide(1, false);
+  // Initial slide route is restored from the URL at the bottom of app.js after all modules initialize.
 
   // ===== SLIDE 2: INTERACTIVE HARDWARE WIRING DIAGRAM =====
   const HW_INFO = {
@@ -986,6 +1069,7 @@
   function openConsole() {
     consoleDrawer.classList.remove('collapsed');
     $('collapseConsoleBtn').textContent = 'Hide';
+    $('toggleLogsTopBtn').classList.remove('has-error');
   }
 
   function appendLog(text, kind = 'stdout') {
@@ -996,6 +1080,40 @@
     consoleBody.scrollTop = consoleBody.scrollHeight;
   }
 
+  function renderServerLogEntry(entry, isLive = true) {
+    if (!entry) return;
+    const lvl = (entry.level || 'info').toLowerCase();
+    const kind = lvl === 'error' ? 'server-err' : lvl === 'warn' ? 'server-warn' : 'server-info';
+    const tag = lvl === 'error' ? 'SERVER ERR' : lvl === 'warn' ? 'SERVER WARN' : 'SERVER';
+    appendLog(`[${tag} ${entry.time || ''}] ${entry.msg || ''}`, kind);
+    if (isLive && lvl === 'error') {
+      $('toggleLogsTopBtn').classList.add('has-error');
+      openConsole();
+    }
+  }
+
+  let serverLogStream = null;
+  function connectServerLogs() {
+    try {
+      if (serverLogStream) serverLogStream.close();
+      serverLogStream = new EventSource('/api/server-logs/stream');
+      serverLogStream.onmessage = (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload.type === 'history' && Array.isArray(payload.data)) {
+            payload.data.forEach((entry) => renderServerLogEntry(entry, false));
+          } else if (payload.type === 'log') {
+            renderServerLogEntry(payload.data, true);
+          }
+        } catch (_) {}
+      };
+      serverLogStream.onerror = () => {
+        // Browser EventSource reconnects automatically
+      };
+    } catch (_) {}
+  }
+  connectServerLogs();
+
   function setBusy(busy, label) {
     $('consolePulse').classList.toggle('busy', busy);
     $('consoleStatus').textContent = label || (busy ? 'Running...' : 'Ready');
@@ -1004,6 +1122,7 @@
   $('toggleLogsTopBtn').addEventListener('click', () => {
     const collapsed = consoleDrawer.classList.toggle('collapsed');
     $('collapseConsoleBtn').textContent = collapsed ? 'Show' : 'Hide';
+    if (!collapsed) $('toggleLogsTopBtn').classList.remove('has-error');
   });
   $('collapseConsoleBtn').addEventListener('click', () => {
     const collapsed = consoleDrawer.classList.toggle('collapsed');
@@ -1481,6 +1600,8 @@
   let studioApps = [];
   let activeSessionId = localStorage.getItem('bobby_studio_session') || null;
   let studioStreaming = false;
+  let inspectedAppId = null;
+  let activeCodeTab = 'html';
 
   function escapeHtml(str) {
     return String(str || '')
@@ -1490,13 +1611,96 @@
       .replace(/"/g, '&quot;');
   }
 
+  // Zero-dependency single-pass syntax highlighter (HTML, CSS, JS, JSON)
+  function highlightCode(raw, lang = 'js') {
+    const code = String(raw || '');
+    if (lang === 'html') {
+      return code.replace(
+        /(<!--[\s\S]*?-->)|(<\/?[a-zA-Z0-9-]+)([\s\S]*?)(\/?>)/g,
+        (match, comment, tagOpen, attrs, tagClose) => {
+          if (comment) return `<span class="hl-com">${escapeHtml(comment)}</span>`;
+          const hlAttrs = attrs.replace(
+            /([a-zA-Z0-9_:-]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/g,
+            (_, name, eq, val) =>
+              `<span class="hl-attr">${escapeHtml(name)}</span>${escapeHtml(eq)}<span class="hl-str">${escapeHtml(val)}</span>`
+          );
+          return `<span class="hl-tag">${escapeHtml(tagOpen)}</span>${hlAttrs}<span class="hl-tag">${escapeHtml(tagClose)}</span>`;
+        }
+      );
+    }
+
+    if (lang === 'css') {
+      const re = /(\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|([a-zA-Z-]+)(?=\s*:)|(#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms|deg|fr)?\b)|([.#][a-zA-Z_-][a-zA-Z0-9_-]*)/g;
+      let out = '';
+      let last = 0;
+      let m;
+      while ((m = re.exec(code)) !== null) {
+        out += escapeHtml(code.slice(last, m.index));
+        if (m[1]) out += `<span class="hl-com">${escapeHtml(m[1])}</span>`;
+        else if (m[2]) out += `<span class="hl-str">${escapeHtml(m[2])}</span>`;
+        else if (m[3]) out += `<span class="hl-prop">${escapeHtml(m[3])}</span>`;
+        else if (m[4]) out += `<span class="hl-num">${escapeHtml(m[4])}</span>`;
+        else if (m[5]) out += `<span class="hl-tag">${escapeHtml(m[5])}</span>`;
+        last = re.lastIndex;
+      }
+      return out + escapeHtml(code.slice(last));
+    }
+
+    if (lang === 'json') {
+      const re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b/g;
+      let out = '';
+      let last = 0;
+      let m;
+      while ((m = re.exec(code)) !== null) {
+        out += escapeHtml(code.slice(last, m.index));
+        if (m[1]) {
+          out += m[2]
+            ? `<span class="hl-prop">${escapeHtml(m[1])}</span>${escapeHtml(m[2])}`
+            : `<span class="hl-str">${escapeHtml(m[1])}</span>`;
+        } else if (m[3]) {
+          out += `<span class="hl-kw">${escapeHtml(m[3])}</span>`;
+        } else if (m[4]) {
+          out += `<span class="hl-num">${escapeHtml(m[4])}</span>`;
+        }
+        last = re.lastIndex;
+      }
+      return out + escapeHtml(code.slice(last));
+    }
+
+    // JavaScript
+    const jsRe = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(const|let|var|function|return|if|else|for|while|switch|case|break|continue|new|try|catch|finally|throw|async|await|class|extends|true|false|null|undefined|this|typeof|of|in)\b|\b(\d+(?:\.\d+)?)\b|\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\s*\()/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = jsRe.exec(code)) !== null) {
+      out += escapeHtml(code.slice(last, m.index));
+      if (m[1]) out += `<span class="hl-com">${escapeHtml(m[1])}</span>`;
+      else if (m[2]) out += `<span class="hl-str">${escapeHtml(m[2])}</span>`;
+      else if (m[3]) out += `<span class="hl-kw">${escapeHtml(m[3])}</span>`;
+      else if (m[4]) out += `<span class="hl-num">${escapeHtml(m[4])}</span>`;
+      else if (m[5]) out += `<span class="hl-fn">${escapeHtml(m[5])}</span>`;
+      last = jsRe.lastIndex;
+    }
+    return out + escapeHtml(code.slice(last));
+  }
+
+  function setStudioHudPageActive(pageNum) {
+    activeStudioHudPage = Number(pageNum);
+    document.querySelectorAll('[data-hud-page]').forEach((b) => {
+      const isTarget = Number(b.dataset.hudPage) === activeStudioHudPage;
+      b.classList.toggle('btn-primary', isTarget);
+      b.classList.toggle('btn-ghost', !isTarget);
+    });
+    if (currentSlide === 15) syncUrlToAddressBar(false);
+  }
+
   function scaleStudioIframe() {
     const stage = $('studioIframeStage');
     const scaler = $('studioIframeScaler');
     const frame = $('studioHudFrame');
     if (!stage || !scaler || !frame) return;
-    const availW = Math.max(200, stage.clientWidth - 12);
-    const availH = Math.max(120, stage.clientHeight - 12);
+    const availW = Math.max(200, stage.clientWidth - 10);
+    const availH = Math.max(120, stage.clientHeight - 10);
     const scale = Math.min(availW / 1024, availH / 600);
     scaler.style.width = `${Math.floor(1024 * scale)}px`;
     scaler.style.height = `${Math.floor(600 * scale)}px`;
@@ -1507,6 +1711,612 @@
     new ResizeObserver(scaleStudioIframe).observe($('studioIframeStage'));
   }
 
+  // Collapsible Studio Chat Panel
+  function setStudioChatCollapsed(collapsed) {
+    $('studioGrid')?.classList.toggle('chat-collapsed', collapsed);
+    localStorage.setItem('bobby_studio_chat_collapsed', collapsed ? '1' : '0');
+    setTimeout(scaleStudioIframe, 50);
+    setTimeout(scaleStudioIframe, 240);
+  }
+
+  if (localStorage.getItem('bobby_studio_chat_collapsed') === '1') {
+    $('studioGrid')?.classList.add('chat-collapsed');
+  }
+
+  $('collapseStudioChatBtn')?.addEventListener('click', () => setStudioChatCollapsed(true));
+  $('expandStudioChatBtn')?.addEventListener('click', () => {
+    setStudioChatCollapsed(false);
+    setTimeout(() => $('studioPromptInput')?.focus(), 80);
+  });
+
+  // ===== MINI-MCP STATE, TOOL REGISTRY & CODE INSPECTOR (OPENS ABOVE CHAT) =====
+  const BUILTIN_MCP_APPS = [
+    {
+      id: 'builtin-quests',
+      title: 'Homework & Reminders',
+      icon: '📚',
+      builtIn: true,
+      target: 'quests',
+      tools: [
+        { name: 'query_homework', kind: 'query', description: 'Query full homework database (today, week, or all subjects)', params: { range: 'today|week|all', subject: 'optional', include_done: 'boolean' }, enabled: true },
+        { name: 'query_reminders', kind: 'query', description: 'Query all saved reminders', params: { include_done: 'boolean' }, enabled: true },
+      ],
+    },
+    {
+      id: 'builtin-alarms',
+      title: 'Alarms & Timers',
+      icon: '⏱️',
+      builtIn: true,
+      target: 'alarms',
+      tools: [
+        { name: 'query_timers', kind: 'query', description: 'Check all running timers and remaining seconds', params: {}, enabled: true },
+        { name: 'query_alarms', kind: 'query', description: 'Check all alarms and whether they are enabled', params: {}, enabled: true },
+        { name: 'stop_timer', kind: 'action', description: 'Stop running timers and silence ringing alert', params: {}, enabled: true },
+      ],
+    },
+    {
+      id: 'builtin-clock',
+      title: 'Home Clock',
+      icon: '🕒',
+      builtIn: true,
+      target: 'home-clock',
+      tools: [
+        { name: 'get_current_time', kind: 'query', description: 'Get exact current time and date', params: {}, enabled: true },
+      ],
+    },
+  ];
+
+  const studioAppStates = {}; // appId -> live state reported by api.reportState()
+  let studioBuiltInCards = null;
+  let editingToolIdx = null;
+  let lastToolRunTrace = '';
+  let lastSimTrace = '';
+  const pendingToolResolvers = new Map(); // requestId -> { resolve, timer }
+
+  function getAppToolsList(app) {
+    if (!app) return [];
+    const raw = app.tools || app.voiceCommands || [];
+    return raw.map((t) => ({
+      name: t.name || '',
+      kind: t.kind === 'query' ? 'query' : 'action',
+      description: t.description || '',
+      params: t.params && typeof t.params === 'object' ? t.params : {},
+      enabled: t.enabled !== false,
+    }));
+  }
+
+  function invokeHudToolLive(appId, tool, params = {}) {
+    return new Promise((resolve) => {
+      const reqId = `studio-req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const timer = setTimeout(() => {
+        pendingToolResolvers.delete(reqId);
+        resolve({ ok: false, error: 'Timed out waiting for app tool response (3s).' });
+      }, 3000);
+      pendingToolResolvers.set(reqId, { resolve, timer });
+
+      if (appId === 'builtin-alarms' && tool === 'stop_timer') {
+        sendStudioHudCmd({ type: 'uiCommand', data: { type: 'stop_timer' } });
+        clearTimeout(timer);
+        pendingToolResolvers.delete(reqId);
+        return resolve({ ok: true, result: { stopped: true } });
+      }
+
+      sendStudioHudCmd({
+        type: 'uiCommand',
+        data: { type: 'app_tool_call', requestId: reqId, appId, tool, params },
+      });
+    });
+  }
+
+  function requestHudSnapshot() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const onMsg = (e) => {
+        if (e.data && e.data.type === 'bobbyStudioSnapshot') {
+          settled = true;
+          window.removeEventListener('message', onMsg);
+          studioBuiltInCards = e.data.cards || studioBuiltInCards;
+          if (e.data.appStates) Object.assign(studioAppStates, e.data.appStates);
+          resolve({ cards: studioBuiltInCards, appStates: studioAppStates });
+        }
+      };
+      window.addEventListener('message', onMsg);
+      sendStudioHudCmd({ type: 'getStudioSnapshot' });
+      setTimeout(() => {
+        if (!settled) {
+          window.removeEventListener('message', onMsg);
+          resolve({ cards: studioBuiltInCards || {}, appStates: studioAppStates });
+        }
+      }, 450);
+    });
+  }
+
+  async function saveCustomAppTools(appId, nextTools) {
+    const res = await fetch(`/api/studio/apps/${encodeURIComponent(appId)}/tools`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tools: nextTools }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    studioApps = data.apps || studioApps;
+    refreshStudioGitStatus();
+    renderStudioCodeView();
+  }
+
+  function getInspectedAppObj() {
+    return studioApps.find((a) => a.id === inspectedAppId) || BUILTIN_MCP_APPS.find((a) => a.id === inspectedAppId) || null;
+  }
+
+  function getInspectedAppCode(app, tab) {
+    if (!app) return '';
+    if (app.builtIn) {
+      return JSON.stringify({ id: app.id, title: app.title, target: app.target, tools: app.tools }, null, 2);
+    }
+    if (tab === 'html') return app.html || '<!-- No HTML -->';
+    if (tab === 'css') return app.css || '/* No custom CSS */';
+    if (tab === 'js') return app.js || '// No custom JavaScript';
+    return JSON.stringify(
+      {
+        id: app.id,
+        target: app.target || 'custom',
+        title: app.title,
+        icon: app.icon,
+        accent: app.accent,
+        tools: getAppToolsList(app),
+        html: app.html,
+        css: app.css,
+        js: app.js,
+      },
+      null,
+      2
+    );
+  }
+
+  function renderStudioToolsPanel(app) {
+    const panel = $('studioToolsPanel');
+    if (!panel || !app) return;
+    const isBuiltIn = Boolean(app.builtIn);
+    const tools = getAppToolsList(app);
+    const allChoices = [...studioApps, ...BUILTIN_MCP_APPS];
+
+    const liveState = isBuiltIn
+      ? app.id === 'builtin-quests'
+        ? { homework_count: (studioBuiltInCards?.homework || []).length, reminders_count: (studioBuiltInCards?.reminders || []).length }
+        : app.id === 'builtin-alarms'
+          ? { active_timers: (studioBuiltInCards?.timers || []).length, alarms: (studioBuiltInCards?.alarms || []).length }
+          : { time: new Date().toLocaleTimeString(), builtIn: true }
+      : studioAppStates[app.id] || null;
+
+    const switcherHtml = `
+      <div class="mcp-app-switcher">
+        ${allChoices
+          .map(
+            (a) =>
+              `<button class="mcp-switch-pill${a.id === app.id ? ' active' : ''}" data-mcp-select="${escapeHtml(a.id)}" type="button">${escapeHtml(a.icon || '⚡')} ${escapeHtml(a.title)}</button>`
+          )
+          .join('')}
+      </div>`;
+
+    const stateHtml = `
+      <div>
+        <div class="mcp-section-head"><span>👁️ Live Card Context (What Bobby Sees)</span></div>
+        <div class="mcp-state-box">${escapeHtml(
+          liveState
+            ? JSON.stringify(liveState, null, 2)
+            : 'No live state reported yet. Call api.reportState({...}) in app JS so Bobby sees live card values!'
+        )}</div>
+      </div>`;
+
+    const toolsListHtml = tools.length
+      ? tools
+          .map((t, idx) => {
+            const isEditing = !isBuiltIn && editingToolIdx === idx;
+            return `
+              <div class="mcp-tool-card${t.enabled ? '' : ' disabled'}">
+                <div class="mcp-tool-top">
+                  <div class="mcp-tool-left">
+                    ${
+                      isBuiltIn
+                        ? ''
+                        : `<input type="checkbox" data-mcp-toggle="${idx}" ${t.enabled ? 'checked' : ''} title="Enable/disable this tool for Bobby" style="width:14px;height:14px;padding:0;cursor:pointer;" />`
+                    }
+                    <span class="mcp-kind-badge ${t.kind}">${t.kind}</span>
+                    <span class="mcp-tool-name">${escapeHtml(t.name)}</span>
+                  </div>
+                  <div class="mcp-tool-actions">
+                    <button class="mcp-mini-btn run" data-mcp-run="${idx}" type="button" title="Run tool live on card">▶ Run</button>
+                    ${isBuiltIn ? '' : `<button class="mcp-mini-btn" data-mcp-edit="${idx}" type="button" title="Edit tool binding">✎</button>`}
+                    ${isBuiltIn ? '' : `<button class="mcp-mini-btn danger" data-mcp-del="${idx}" type="button" title="Remove tool">✕</button>`}
+                  </div>
+                </div>
+                <div class="mcp-tool-desc">${escapeHtml(t.description || '(No description)')}${
+                  Object.keys(t.params || {}).length ? ` • <code>${escapeHtml(JSON.stringify(t.params))}</code>` : ''
+                }</div>
+                ${
+                  isEditing
+                    ? `<form class="mcp-edit-form" data-mcp-save-form="${idx}">
+                        <input name="name" value="${escapeHtml(t.name)}" placeholder="tool_name" required />
+                        <select name="kind">
+                          <option value="query"${t.kind === 'query' ? ' selected' : ''}>QUERY</option>
+                          <option value="action"${t.kind === 'action' ? ' selected' : ''}>ACTION</option>
+                        </select>
+                        <input class="full" name="description" value="${escapeHtml(t.description)}" placeholder="Tell Bobby when to call this tool..." />
+                        <input class="full" name="params" value="${escapeHtml(JSON.stringify(t.params || {}))}" placeholder='Params JSON e.g. {"range":"today|week"}' />
+                        <div class="full" style="display:flex;gap:6px;justify-content:flex-end;">
+                          <button class="mcp-mini-btn" data-mcp-cancel-edit type="button">Cancel</button>
+                          <button class="mcp-mini-btn run" type="submit">💾 Save Binding</button>
+                        </div>
+                      </form>`
+                    : ''
+                }
+              </div>`;
+          })
+          .join('')
+      : `<div style="color:var(--text-faint);font-size:0.74rem;">No tools configured yet. Click "+ Add Tool" or ask Gemini to add voice tools!</div>`;
+
+    const simHtml = `
+      <div class="mcp-sim-box">
+        <div class="mcp-section-head"><span>🎙️ Simulate "Hey Bobby..." (Live Mini-MCP Test)</span></div>
+        <form id="mcpSimForm" class="mcp-sim-row">
+          <input id="mcpSimInput" type="text" placeholder="e.g. How much homework do I have this week?" />
+          <button id="mcpSimBtn" class="btn btn-hot btn-sm" type="submit" style="padding:5px 11px;font-size:0.74rem;">Ask 🎙️</button>
+        </form>
+        ${lastSimTrace ? `<div class="mcp-trace">${escapeHtml(lastSimTrace)}</div>` : ''}
+      </div>`;
+
+    panel.innerHTML = `
+      ${switcherHtml}
+      ${stateHtml}
+      <div>
+        <div class="mcp-section-head" style="margin-bottom:5px;">
+          <span>🔌 Configured Tools (${tools.length})</span>
+          ${isBuiltIn ? '<span style="color:var(--cyan);">Built-In Core</span>' : '<button class="mcp-mini-btn" data-mcp-add type="button">+ Add Tool</button>'}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">${toolsListHtml}</div>
+        ${lastToolRunTrace ? `<div class="mcp-trace" style="margin-top:6px;">${escapeHtml(lastToolRunTrace)}</div>` : ''}
+      </div>
+      ${simHtml}
+    `;
+  }
+
+  function renderStudioCodeView() {
+    const app = getInspectedAppObj();
+    const drawer = $('studioCodeDrawer');
+    const grid = $('studioGrid');
+    if (!app || !drawer) {
+      closeStudioCodeInspector();
+      return;
+    }
+    if (app.builtIn && !['tools', 'json'].includes(activeCodeTab)) {
+      activeCodeTab = 'tools';
+    }
+    $('studioCodeTitle').textContent = `${app.icon || '⚡'} ${app.title || 'Card Inspector'}`;
+    document.querySelectorAll('#studioCodeTabs [data-code-tab]').forEach((btn) => {
+      const tab = btn.dataset.codeTab;
+      btn.classList.toggle('active', tab === activeCodeTab);
+      if (app.builtIn && ['html', 'css', 'js'].includes(tab)) btn.style.display = 'none';
+      else btn.style.display = '';
+    });
+
+    const isToolsTab = activeCodeTab === 'tools';
+    const preEl = $('studioCodePre');
+    const toolsPanel = $('studioToolsPanel');
+    const voiceBar = $('studioVoiceBar');
+
+    if (preEl) preEl.style.display = isToolsTab ? 'none' : '';
+    if (toolsPanel) toolsPanel.style.display = isToolsTab ? 'flex' : 'none';
+    if ($('copyStudioCodeBtn')) $('copyStudioCodeBtn').style.display = isToolsTab ? 'none' : '';
+
+    if (isToolsTab) {
+      if (voiceBar) voiceBar.innerHTML = '';
+      renderStudioToolsPanel(app);
+    } else {
+      const raw = getInspectedAppCode(app, activeCodeTab);
+      $('studioCodeContent').innerHTML = highlightCode(raw, activeCodeTab);
+      if (voiceBar) {
+        const cmds = getAppToolsList(app).filter((t) => t.enabled);
+        if (cmds.length > 0) {
+          voiceBar.innerHTML =
+            '<span class="voice-cmd-label">🎙️ Quick Test:</span>' +
+            cmds
+              .map(
+                (c, idx) =>
+                  `<button class="voice-cmd-pill" data-fire-voice-cmd="${idx}" type="button" title="${escapeHtml(c.description || c.name)}">⚡ ${escapeHtml(c.name)}</button>`
+              )
+              .join('');
+        } else {
+          voiceBar.innerHTML = '';
+        }
+      }
+    }
+
+    drawer.classList.add('open');
+    grid?.classList.add('code-open');
+    renderInstalledApps();
+    setTimeout(scaleStudioIframe, 50);
+    setTimeout(scaleStudioIframe, 240);
+  }
+
+  function buildSampleParams(toolDef, toggleBtn) {
+    const sampleParams = {};
+    if (toolDef.params && typeof toolDef.params === 'object') {
+      for (const [k, typeHint] of Object.entries(toolDef.params)) {
+        const hint = String(typeHint || '').toLowerCase();
+        if (hint.includes('bool')) {
+          const prev = toggleBtn?.dataset.toggleVal === '1';
+          const next = !prev;
+          if (toggleBtn) toggleBtn.dataset.toggleVal = next ? '1' : '0';
+          sampleParams[k] = next;
+        } else if (hint.includes('today|week')) {
+          sampleParams[k] = 'week';
+        } else if (hint.includes('num') || hint.includes('int')) {
+          sampleParams[k] = 1;
+        } else if (!hint.includes('optional')) {
+          sampleParams[k] = 'all';
+        }
+      }
+    }
+    return sampleParams;
+  }
+
+  $('studioToolsPanel')?.addEventListener('click', async (e) => {
+    const selBtn = e.target.closest('[data-mcp-select]');
+    if (selBtn) {
+      inspectedAppId = selBtn.dataset.mcpSelect;
+      editingToolIdx = null;
+      lastToolRunTrace = '';
+      await requestHudSnapshot();
+      renderStudioCodeView();
+      return;
+    }
+
+    const app = getInspectedAppObj();
+    if (!app) return;
+    const tools = getAppToolsList(app);
+
+    const runBtn = e.target.closest('[data-mcp-run]');
+    if (runBtn) {
+      const idx = Number(runBtn.dataset.mcpRun);
+      const t = tools[idx];
+      if (!t) return;
+      const sampleParams = buildSampleParams(t, runBtn);
+      const targetPage = getAppTargetPage(app);
+      setStudioHudPageActive(targetPage);
+      const res = await invokeHudToolLive(app.id, t.name, sampleParams);
+      lastToolRunTrace = `▶ ${app.id}.${t.name}(${JSON.stringify(sampleParams)})\n← ${JSON.stringify(res.ok ? res.result : { error: res.error }, null, 2)}`;
+      appendLog(`[Studio MCP] ${t.name} -> ${JSON.stringify(res.ok ? res.result : res.error)}`, res.ok ? 'done-ok' : 'done-err');
+      renderStudioToolsPanel(app);
+      return;
+    }
+
+    if (e.target.closest('[data-mcp-add]') && !app.builtIn) {
+      const next = [
+        ...tools,
+        { name: `custom_tool_${tools.length + 1}`, kind: 'query', description: 'Describe what data or action this tool provides', params: {}, enabled: true },
+      ];
+      await saveCustomAppTools(app.id, next);
+      editingToolIdx = next.length - 1;
+      renderStudioCodeView();
+      return;
+    }
+
+    const editBtn = e.target.closest('[data-mcp-edit]');
+    if (editBtn && !app.builtIn) {
+      const idx = Number(editBtn.dataset.mcpEdit);
+      editingToolIdx = editingToolIdx === idx ? null : idx;
+      renderStudioToolsPanel(app);
+      return;
+    }
+
+    if (e.target.closest('[data-mcp-cancel-edit]')) {
+      editingToolIdx = null;
+      renderStudioToolsPanel(app);
+      return;
+    }
+
+    const delBtn = e.target.closest('[data-mcp-del]');
+    if (delBtn && !app.builtIn) {
+      const idx = Number(delBtn.dataset.mcpDel);
+      const next = tools.filter((_, i) => i !== idx);
+      editingToolIdx = null;
+      await saveCustomAppTools(app.id, next);
+      return;
+    }
+  });
+
+  $('studioToolsPanel')?.addEventListener('change', async (e) => {
+    const toggle = e.target.closest('[data-mcp-toggle]');
+    if (!toggle) return;
+    const app = getInspectedAppObj();
+    if (!app || app.builtIn) return;
+    const idx = Number(toggle.dataset.mcpToggle);
+    const tools = getAppToolsList(app);
+    if (!tools[idx]) return;
+    tools[idx].enabled = toggle.checked;
+    await saveCustomAppTools(app.id, tools);
+  });
+
+  $('studioToolsPanel')?.addEventListener('submit', async (e) => {
+    const editForm = e.target.closest('[data-mcp-save-form]');
+    if (editForm) {
+      e.preventDefault();
+      const app = getInspectedAppObj();
+      if (!app || app.builtIn) return;
+      const idx = Number(editForm.dataset.mcpSaveForm);
+      const tools = getAppToolsList(app);
+      const fd = new FormData(editForm);
+      let parsedParams = {};
+      try {
+        const rawP = String(fd.get('params') || '{}').trim();
+        parsedParams = rawP ? JSON.parse(rawP) : {};
+      } catch (_) {
+        appendLog('⚠️ Tool params must be valid JSON (e.g. {"enabled":"boolean"}).', 'stderr');
+        openConsole();
+        return;
+      }
+      tools[idx] = {
+        ...tools[idx],
+        name: String(fd.get('name') || '').trim() || tools[idx].name,
+        kind: fd.get('kind') === 'query' ? 'query' : 'action',
+        description: String(fd.get('description') || '').trim(),
+        params: parsedParams,
+      };
+      editingToolIdx = null;
+      await saveCustomAppTools(app.id, tools);
+      return;
+    }
+
+    if (e.target.id === 'mcpSimForm') {
+      e.preventDefault();
+      const inp = $('mcpSimInput');
+      const btn = $('mcpSimBtn');
+      const userPrompt = (inp?.value || '').trim();
+      if (!userPrompt) return;
+      btn.disabled = true;
+      btn.textContent = 'Thinking...';
+      lastSimTrace = `🗣️ Myles: "${userPrompt}"\n⏳ Asking Bobby...`;
+      renderStudioToolsPanel(getInspectedAppObj());
+
+      try {
+        const snap = await requestHudSnapshot();
+        const basePayload = {
+          prompt: userPrompt,
+          geminiKey: $('geminiKey').value.trim(),
+          geminiModel: getGeminiModel(),
+          persona: $('persona').value.trim(),
+          mylesProfile: buildMylesProfilePrompt(),
+          builtInCards: snap.cards,
+          appStates: snap.appStates,
+        };
+
+        const r1 = await fetch('/api/studio/simulate-ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(basePayload),
+        });
+        let d = await r1.json();
+        if (!r1.ok || !d.ok) throw new Error(d.error || `HTTP ${r1.status}`);
+
+        const traceLines = [`🗣️ Myles: "${userPrompt}"`];
+        if (d.mode === 'tool_call' && d.toolCall) {
+          traceLines.push(`🔌 Tool Call: ${d.toolCall.appId}.${d.toolCall.tool}(${JSON.stringify(d.toolCall.params || {})})`);
+          const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {});
+          traceLines.push(`📦 App Returned: ${JSON.stringify(toolRes.ok ? toolRes.result : { error: toolRes.error })}`);
+          const r2 = await fetch('/api/studio/simulate-ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...basePayload, toolExchange: { toolCall: d.toolCall, result: toolRes } }),
+          });
+          d = await r2.json();
+          if (!r2.ok || !d.ok) throw new Error(d.error || `HTTP ${r2.status}`);
+        }
+
+        if (d.action) {
+          traceLines.push(`⚡ Action Fired: ${JSON.stringify(d.action)}`);
+          if (d.action.type === 'app_command') {
+            await invokeHudToolLive(d.action.appId, d.action.command, d.action.params || {});
+          } else {
+            sendStudioHudCmd({ type: 'uiCommand', data: d.action });
+          }
+        }
+        traceLines.push(`🤖 Bobby: "${d.spoken || ''}"`);
+        lastSimTrace = traceLines.join('\n');
+        appendLog(`[Mini-MCP Sim] ${traceLines.join(' | ')}`, 'done-ok');
+      } catch (err) {
+        lastSimTrace = `❌ ${err.message}`;
+        appendLog(`[Mini-MCP Sim] ❌ ${err.message}`, 'done-err');
+        openConsole();
+      } finally {
+        renderStudioToolsPanel(getInspectedAppObj());
+      }
+    }
+  });
+
+  $('studioVoiceBar')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-fire-voice-cmd]');
+    if (!btn) return;
+    const app = getInspectedAppObj();
+    const cmds = getAppToolsList(app).filter((t) => t.enabled);
+    const cmdDef = cmds[Number(btn.dataset.fireVoiceCmd)];
+    if (!app || !cmdDef) return;
+
+    const sampleParams = buildSampleParams(cmdDef, btn);
+    const targetPage = getAppTargetPage(app);
+    setStudioHudPageActive(targetPage);
+    const res = await invokeHudToolLive(app.id, cmdDef.name, sampleParams);
+    appendLog(`[Studio Voice Test] ${cmdDef.name}(${JSON.stringify(sampleParams)}) -> ${JSON.stringify(res.ok ? res.result : res.error)}`, res.ok ? 'done-ok' : 'stderr');
+  });
+
+  function openStudioCodeInspector(appId, initialTab = null) {
+    const app = studioApps.find((a) => a.id === appId) || BUILTIN_MCP_APPS.find((a) => a.id === appId);
+    if (!app) return;
+    inspectedAppId = app.id;
+    editingToolIdx = null;
+    if (initialTab) activeCodeTab = initialTab;
+    else if (activeCodeTab === 'tools' && !app.builtIn) activeCodeTab = 'html';
+    requestHudSnapshot().then(() => renderStudioCodeView());
+  }
+
+  $('openStudioToolsBtn')?.addEventListener('click', () => {
+    const targetId = inspectedAppId || studioApps[0]?.id || 'builtin-quests';
+    openStudioCodeInspector(targetId, 'tools');
+  });
+
+  function closeStudioCodeInspector() {
+    inspectedAppId = null;
+    editingToolIdx = null;
+    $('studioCodeDrawer')?.classList.remove('open');
+    $('studioGrid')?.classList.remove('code-open');
+    sendStudioHudCmd({ type: 'clearInspectActive' });
+    renderInstalledApps();
+    setTimeout(scaleStudioIframe, 50);
+    setTimeout(scaleStudioIframe, 240);
+  }
+
+  $('closeStudioCodeBtn')?.addEventListener('click', closeStudioCodeInspector);
+  $('studioCodeTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-code-tab]');
+    if (!btn) return;
+    activeCodeTab = btn.dataset.codeTab;
+    renderStudioCodeView();
+  });
+  $('copyStudioCodeBtn')?.addEventListener('click', async () => {
+    const app = getInspectedAppObj();
+    if (!app) return;
+    try {
+      await navigator.clipboard.writeText(getInspectedAppCode(app, activeCodeTab));
+      const btn = $('copyStudioCodeBtn');
+      btn.textContent = '✓';
+      setTimeout(() => { btn.textContent = '📋'; }, 1200);
+    } catch (_) {}
+  });
+
+  // Listen for Card Click, Live App State, Tool Results & Page Changes from inside the BOBBY-DEX iframe
+  window.addEventListener('message', (e) => {
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'bobbyInspectCard' && e.data.appId) {
+      openStudioCodeInspector(e.data.appId, 'html');
+    }
+    if (e.data.type === 'bobbyPageChanged' && typeof e.data.page === 'number' && currentSlide === 15) {
+      setStudioHudPageActive(e.data.page);
+    }
+    if (e.data.type === 'bobbyAppState' && e.data.appId) {
+      studioAppStates[e.data.appId] = e.data.state || {};
+      if (inspectedAppId === e.data.appId && activeCodeTab === 'tools') {
+        renderStudioToolsPanel(getInspectedAppObj());
+      }
+    }
+    if (e.data.type === 'bobbyToolResult' && e.data.requestId) {
+      const pending = pendingToolResolvers.get(e.data.requestId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingToolResolvers.delete(e.data.requestId);
+        pending.resolve(e.data.error ? { ok: false, error: e.data.error } : { ok: true, result: e.data.result });
+      }
+    }
+  });
+
   function sendStudioHudCmd(msg) {
     const frame = $('studioHudFrame');
     if (frame && frame.contentWindow) {
@@ -1516,58 +2326,161 @@
 
   document.querySelectorAll('[data-hud-page]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-hud-page]').forEach((b) => {
-        b.classList.toggle('btn-primary', b === btn);
-        b.classList.toggle('btn-ghost', b !== btn);
-      });
-      sendStudioHudCmd({ type: 'gotoPage', page: Number(btn.dataset.hudPage) });
+      const page = Number(btn.dataset.hudPage);
+      setStudioHudPageActive(page);
+      sendStudioHudCmd({ type: 'gotoPage', page });
     });
   });
 
   $('reloadStudioHudBtn')?.addEventListener('click', () => {
     sendStudioHudCmd({ type: 'reloadCustomApps' });
+    refreshStudioGitStatus();
   });
+
+  async function refreshStudioGitStatus() {
+    const btn = $('pushGitStudioBtn');
+    if (!btn) return;
+    try {
+      const res = await fetch('/api/studio/git-status', { cache: 'no-store' });
+      const data = await res.json();
+      if (data.ok && data.canPush) {
+        btn.style.display = 'inline-flex';
+        btn.disabled = false;
+        btn.textContent = data.hasAppChanges ? '⬆️ Push to Git' : `⬆️ Push to Git (${data.aheadCount})`;
+        btn.title = data.hasAppChanges
+          ? `Commit & push custom app changes to ${data.branch}`
+          : `Push ${data.aheadCount} local commit(s) to ${data.branch}`;
+      } else {
+        btn.style.display = 'none';
+      }
+    } catch (_) {
+      btn.style.display = 'none';
+    }
+  }
+
+  $('pushGitStudioBtn')?.addEventListener('click', async () => {
+    const btn = $('pushGitStudioBtn');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = '⬆️ Pushing...';
+    try {
+      const res = await fetch('/api/studio/git-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      appendLog(`✅ Git: ${data.commitMsg ? `Committed "${data.commitMsg}" & ` : ''}Pushed to GitHub!`, 'done-ok');
+      btn.textContent = '✅ Pushed!';
+      setTimeout(() => {
+        refreshStudioGitStatus();
+      }, 1500);
+    } catch (err) {
+      appendLog(`❌ Git push failed: ${err.message}`, 'done-err');
+      openConsole();
+      btn.disabled = false;
+      btn.textContent = '⬆️ Push to Git';
+    }
+  });
+
+  const TARGET_PAGE_MAP = {
+    'home-clock': 0,
+    'home-glance': 0,
+    quests: 1,
+    alarms: 2,
+    custom: 3,
+  };
+  const TARGET_LABEL_MAP = {
+    'home-clock': 'Home Clock',
+    'home-glance': 'Home',
+    quests: 'Quests',
+    alarms: 'Alarms',
+    custom: '★ My Apps',
+  };
+
+  function getAppTargetPage(appOrId) {
+    const app = typeof appOrId === 'string' ? studioApps.find((a) => a.id === appOrId) : appOrId;
+    return TARGET_PAGE_MAP[app?.target || 'custom'] ?? 3;
+  }
 
   function renderInstalledApps() {
     const bar = $('installedAppsBar');
     if (!bar) return;
     if (!studioApps.length) {
-      bar.innerHTML = '<span style="font-size:0.76rem; color:var(--text-faint);">Installed Custom Cards: None yet — prompt Gemini on the right to build one!</span>';
+      bar.innerHTML = '<span style="font-size:0.76rem; color:var(--text-faint);">Installed Mods &amp; Cards: None yet — prompt Gemini on the right to build or upgrade one!</span>';
       return;
     }
     bar.innerHTML =
-      '<span style="font-size:0.74rem; color:var(--text-dim); font-weight:700;">Custom Cards:</span>' +
+      '<span style="font-size:0.74rem; color:var(--text-dim); font-weight:700;">Installed (click for code):</span>' +
       studioApps
-        .map(
-          (a) =>
-            `<span class="installed-chip">${escapeHtml(a.icon || '⚡')} ${escapeHtml(a.title)} <button data-remove-app="${escapeHtml(a.id)}" type="button" title="Remove card">✕</button></span>`
-        )
+        .map((a) => {
+          const loc = a.target && a.target !== 'custom' ? ` • ${TARGET_LABEL_MAP[a.target] || a.target}` : '';
+          return `<span class="installed-chip${a.id === inspectedAppId ? ' active' : ''}" data-inspect-chip="${escapeHtml(a.id)}" title="Click to view syntax-highlighted code & highlight card">${escapeHtml(a.icon || '⚡')} ${escapeHtml(a.title)}<span class="chip-code-tag">${escapeHtml(loc)} &lt;/&gt;</span> <button data-remove-app="${escapeHtml(a.id)}" type="button" title="Remove">✕</button></span>`;
+        })
         .join('');
   }
 
   $('installedAppsBar')?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-remove-app]');
-    if (!btn) return;
-    const appId = btn.dataset.removeApp;
-    const res = await fetch(`/api/studio/apps/${encodeURIComponent(appId)}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (data.ok) {
-      studioApps = data.apps || [];
-      renderInstalledApps();
-      sendStudioHudCmd({ type: 'reloadCustomApps' });
+    const removeBtn = e.target.closest('[data-remove-app]');
+    if (removeBtn) {
+      e.stopPropagation();
+      const appId = removeBtn.dataset.removeApp;
+      const res = await fetch(`/api/studio/apps/${encodeURIComponent(appId)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.ok) {
+        studioApps = data.apps || [];
+        if (inspectedAppId === appId) closeStudioCodeInspector();
+        renderInstalledApps();
+        sendStudioHudCmd({ type: 'reloadCustomApps' });
+        refreshStudioGitStatus();
+      }
+      return;
+    }
+    const chip = e.target.closest('[data-inspect-chip]');
+    if (chip) {
+      const appId = chip.dataset.inspectChip;
+      const targetPage = getAppTargetPage(appId);
+      openStudioCodeInspector(appId);
+      setStudioHudPageActive(targetPage);
+      sendStudioHudCmd({ type: 'gotoPage', page: targetPage });
+      sendStudioHudCmd({ type: 'highlightCards', highlightIds: [appId] });
     }
   });
 
-  function formatStudioMessageHtml(rawText, appTitle) {
-    const codeMatch = rawText.match(/```(?:bobby-card|json)\s*([\s\S]*?)```/i);
+  function renderStreamingStudioText(containerEl, rawText) {
+    const fenceIdx = rawText.indexOf('```');
+    const prose = (fenceIdx >= 0 ? rawText.slice(0, fenceIdx) : rawText).trim();
+    const isBuildingCode = fenceIdx >= 0;
+    let html = '';
+    if (prose) {
+      html += `<div>${escapeHtml(prose)}</div>`;
+    } else if (!isBuildingCode) {
+      html += `<div style="color:var(--text-dim);">Thinking...</div>`;
+    }
+    if (isBuildingCode) {
+      const codeBytes = rawText.length - fenceIdx;
+      const stage =
+        codeBytes < 350
+          ? 'Designing layout & styles...'
+          : codeBytes < 950
+            ? 'Wiring interactive logic...'
+            : 'Polishing & installing into BOBBY-DEX...';
+      html += `<div class="chat-building-pill"><span class="build-spinner"></span><span>${stage}</span></div>`;
+    }
+    containerEl.innerHTML = html;
+  }
+
+  function formatStudioMessageHtml(rawText, appTitle, appId, appTarget) {
     const prose = rawText.replace(/```(?:bobby-card|json)[\s\S]*?```/gi, '').trim();
     let html = `<div class="chat-role">✨ Gemini Co-Pilot</div>`;
     if (prose) html += `<div>${escapeHtml(prose)}</div>`;
     if (appTitle) {
-      html += `<div class="chat-app-badge">⚡ Live in BOBBY-DEX (★ My Apps): ${escapeHtml(appTitle)}</div>`;
-    }
-    if (codeMatch) {
-      html += `<details class="chat-code-details"><summary>View generated card code</summary><pre>${escapeHtml(codeMatch[1].trim())}</pre></details>`;
+      const appObj = appId ? studioApps.find((a) => a.id === appId) : null;
+      const targetKey = appTarget || appObj?.target || 'custom';
+      const locLabel = TARGET_LABEL_MAP[targetKey] || '★ My Apps';
+      const clickableAttr = appId ? ` data-inspect-badge="${escapeHtml(appId)}" style="cursor:pointer;" title="Click to view syntax-highlighted code"` : '';
+      html += `<div class="chat-app-badge"${clickableAttr}>⚡ Live in ${escapeHtml(locLabel)}: ${escapeHtml(appTitle)}${appId ? ' • &lt;/&gt; View Code' : ''}</div>`;
     }
     return html;
   }
@@ -1626,7 +2539,7 @@
       if (m.role === 'user') {
         div.innerHTML = `<div class="chat-role">Myles</div><div>${escapeHtml(m.text)}</div>`;
       } else {
-        div.innerHTML = formatStudioMessageHtml(m.text, m.appTitle);
+        div.innerHTML = formatStudioMessageHtml(m.text, m.appTitle, m.appId || session.appId, m.appTarget);
       }
       stream.appendChild(div);
     });
@@ -1655,6 +2568,7 @@
       renderStudioSessionsDropdown();
       renderStudioChat();
       renderInstalledApps();
+      refreshStudioGitStatus();
     } catch (_) {}
   }
 
@@ -1699,6 +2613,16 @@
   });
 
   $('studioChatStream')?.addEventListener('click', (e) => {
+    const badge = e.target.closest('[data-inspect-badge]');
+    if (badge) {
+      const appId = badge.dataset.inspectBadge;
+      const targetPage = getAppTargetPage(appId);
+      openStudioCodeInspector(appId);
+      setStudioHudPageActive(targetPage);
+      sendStudioHudCmd({ type: 'gotoPage', page: targetPage });
+      sendStudioHudCmd({ type: 'highlightCards', highlightIds: [appId] });
+      return;
+    }
     const chip = e.target.closest('[data-idea]');
     if (!chip) return;
     $('studioPromptInput').value = chip.dataset.idea;
@@ -1756,41 +2680,74 @@
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
+      let gotDone = false;
+      let gotError = false;
       const liveTextDiv = modelBubble.querySelector('.live-stream-text');
+
+      function handleStudioSseBlock(raw) {
+        const line = raw.trim();
+        if (!line.startsWith('data:')) return;
+        const evt = JSON.parse(line.slice(5).trim());
+        if (evt.type === 'chunk') {
+          accText += evt.data;
+          renderStreamingStudioText(liveTextDiv, accText);
+          streamEl.scrollTop = streamEl.scrollHeight;
+        } else if (evt.type === 'error') {
+          gotError = true;
+          liveTextDiv.textContent = `❌ ${evt.data}`;
+          appendLog(`[Studio] ❌ ${evt.data}`, 'done-err');
+          openConsole();
+        } else if (evt.type === 'done') {
+          gotDone = true;
+          studioSessions = evt.data.sessions || studioSessions;
+          activeSessionId = evt.data.session?.id || activeSessionId;
+          studioApps = evt.data.apps || studioApps;
+          const touchedIds = Array.isArray(evt.data.touchedAppIds) && evt.data.touchedAppIds.length
+            ? evt.data.touchedAppIds
+            : evt.data.app?.id
+              ? [evt.data.app.id]
+              : [];
+          const badgeTitle =
+            Array.isArray(evt.data.updatedApps) && evt.data.updatedApps.length > 1
+              ? evt.data.updatedApps.map((a) => a.title).join(', ')
+              : evt.data.app?.title;
+          modelBubble.innerHTML = formatStudioMessageHtml(accText, badgeTitle, evt.data.app?.id, evt.data.app?.target);
+          renderStudioSessionsDropdown();
+          renderInstalledApps();
+          if (touchedIds.length > 0) {
+            const targetPage =
+              typeof evt.data.targetPage === 'number' ? evt.data.targetPage : getAppTargetPage(evt.data.app);
+            setStudioHudPageActive(targetPage);
+            sendStudioHudCmd({ type: 'gotoPage', page: targetPage });
+            sendStudioHudCmd({ type: 'reloadCustomApps', highlightIds: touchedIds });
+            if (inspectedAppId && touchedIds.includes(inspectedAppId)) {
+              renderStudioCodeView();
+            }
+            refreshStudioGitStatus();
+            markSlideDone(15);
+          }
+        }
+      }
 
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        buf += decoder.decode(value, { stream: true });
+        buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
         const events = buf.split('\n\n');
         buf = events.pop() || '';
-        for (const raw of events) {
-          const line = raw.trim();
-          if (!line.startsWith('data:')) continue;
-          const evt = JSON.parse(line.slice(5).trim());
-          if (evt.type === 'chunk') {
-            accText += evt.data;
-            liveTextDiv.textContent = accText;
-            streamEl.scrollTop = streamEl.scrollHeight;
-          } else if (evt.type === 'error') {
-            liveTextDiv.textContent = `❌ ${evt.data}`;
-          } else if (evt.type === 'done') {
-            studioSessions = evt.data.sessions || studioSessions;
-            activeSessionId = evt.data.session?.id || activeSessionId;
-            studioApps = evt.data.apps || studioApps;
-            modelBubble.innerHTML = formatStudioMessageHtml(accText, evt.data.app?.title);
-            renderStudioSessionsDropdown();
-            renderInstalledApps();
-            if (evt.data.app) {
-              sendStudioHudCmd({ type: 'reloadCustomApps' });
-              sendStudioHudCmd({ type: 'gotoPage', page: 3 });
-              markSlideDone(15);
-            }
-          }
-        }
+        for (const raw of events) handleStudioSseBlock(raw);
+      }
+      if (buf.trim()) handleStudioSseBlock(buf);
+
+      if (!gotDone && !gotError) {
+        liveTextDiv.textContent = accText
+          ? `${accText}\n\n⚠️ Stream ended unexpectedly—check ⌘ Logs for details.`
+          : '❌ Stream ended before Gemini replied. Check ⌘ Logs for details.';
       }
     } catch (err) {
       modelBubble.querySelector('.live-stream-text').textContent = `❌ Error: ${err.message}`;
+      appendLog(`[Studio] ❌ ${err.message}`, 'done-err');
+      openConsole();
     } finally {
       studioStreaming = false;
       $('studioSendBtn').disabled = false;
@@ -1800,4 +2757,14 @@
   });
 
   loadStudioState();
+
+  // Restore exact slide & Slide 15 BOBBY-DEX tab from the address bar on page load/refresh
+  const initialRoute = parseRouteFromUrl();
+  activeStudioHudPage = initialRoute.hudPage;
+  goSlide(initialRoute.slide, false, { replaceUrl: true, hudPage: initialRoute.hudPage });
+  $('studioHudFrame')?.addEventListener('load', () => {
+    if (currentSlide === 15) {
+      sendStudioHudCmd({ type: 'gotoPage', page: activeStudioHudPage });
+    }
+  });
 })();

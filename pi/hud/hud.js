@@ -60,9 +60,19 @@
     dot.addEventListener('click', () => goToPage(Number(dot.dataset.goto)));
   });
 
+  let lastReportedPage = -1;
+  let pageReportTimer = null;
   pager.addEventListener('scroll', () => {
     const idx = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
     dots.forEach((d, i) => d.classList.toggle('active', i === idx));
+    clearTimeout(pageReportTimer);
+    pageReportTimer = setTimeout(() => {
+      const settled = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+      if (settled !== lastReportedPage && window.parent && window.parent !== window) {
+        lastReportedPage = settled;
+        window.parent.postMessage({ type: 'bobbyPageChanged', page: settled }, '*');
+      }
+    }, 220);
   });
 
   // Enable horizontal drag-to-swipe with mouse as well (great for testing on laptop!)
@@ -597,17 +607,39 @@
     }
   });
 
+  const clockTickListeners = new Set();
+  let lastClockMin = -1;
+  let lastClockHour = -1;
+
   function tickClock() {
     const now = new Date();
     let h = now.getHours();
+    const min = now.getMinutes();
+    const sec = now.getSeconds();
     const ampm = h >= 12 ? 'PM' : 'AM';
     const hh24 = String(h).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
+    const mm = String(min).padStart(2, '0');
     const h12 = h % 12 || 12;
 
     $('heroTime').textContent = `${h12}:${mm}`;
     $('heroAmPm').textContent = ampm;
     $('heroDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+
+    const minuteChanged = lastClockMin !== -1 && min !== lastClockMin;
+    const hourChanged = lastClockHour !== -1 && h !== lastClockHour;
+    lastClockMin = min;
+    lastClockHour = h;
+
+    if (clockTickListeners.size > 0) {
+      const tickInfo = { now, hours: h, minutes: min, seconds: sec, minuteChanged, hourChanged };
+      clockTickListeners.forEach((fn) => {
+        try {
+          fn(tickInfo);
+        } catch (err) {
+          console.error('Clock mod listener error:', err);
+        }
+      });
+    }
 
     const hhmm = `${hh24}:${mm}`;
     const dayKey = `${now.toDateString()}-${hhmm}`;
@@ -719,89 +751,480 @@
     return { ok: true };
   }
 
-  // ===== PAGE 4: CUSTOM MINI-APPS LOADER (FROM custom_apps.json) =====
+  // ===== CUSTOM MINI-APPS & BUILT-IN CARD MODS (FROM custom_apps.json) =====
+  const TARGET_MAP = {
+    'home-clock': { page: 0, slotId: 'homeClockMods', cardId: 'homeClockCard' },
+    'home-glance': { page: 0, slotId: 'homeGlanceMods', cardId: 'glanceCard' },
+    quests: { page: 1, slotId: 'questsMods', cardId: 'questsCard' },
+    alarms: { page: 2, slotId: 'alarmsMods', cardId: 'alarmsCard' },
+  };
+  let modCleanups = [];
+  const voiceCommandListeners = new Map(); // appId -> Set<(command, params) => any>
+  const reportedAppStates = {}; // appId -> latest reported JSON state
+
+  function sendToolResultOut(requestId, appId, tool, result, error = null) {
+    if (!requestId) return;
+    if (IS_EMBEDDED) {
+      window.parent.postMessage({ type: 'bobbyToolResult', requestId, appId, tool, result, error }, '*');
+    }
+    if (!IS_PREVIEW) {
+      apiPost('/api/apps/tool-result', { requestId, result, error }).catch(() => {});
+    }
+  }
+
+  function publishAppState(appId, state) {
+    if (!appId) return;
+    const cleanState = state && typeof state === 'object' ? state : { value: state };
+    reportedAppStates[appId] = cleanState;
+    if (IS_EMBEDDED) {
+      window.parent.postMessage({ type: 'bobbyAppState', appId, state: cleanState }, '*');
+    }
+    if (!IS_PREVIEW) {
+      apiPost('/api/apps/state', { appId, state: cleanState }).catch(() => {});
+    }
+  }
+
+  function runPreviewBuiltinQuery(appId, tool, params = {}) {
+    const t = String(tool || '').toLowerCase();
+    if (t === 'query_homework') {
+      let items = cardsData.homework || [];
+      if (!params.include_done) items = items.filter((h) => !h.done);
+      if (params.subject) items = items.filter((h) => String(h.subject || '').toLowerCase().includes(String(params.subject).toLowerCase()));
+      if (String(params.range || '').toLowerCase() === 'today') items = items.filter((h) => String(h.due || '').toLowerCase().includes('today'));
+      return { count: items.length, range: params.range || 'all', homework: items };
+    }
+    if (t === 'query_reminders') {
+      let items = cardsData.reminders || [];
+      if (!params.include_done) items = items.filter((r) => !r.done);
+      return { count: items.length, reminders: items };
+    }
+    if (t === 'query_timers') {
+      const nowSec = Date.now() / 1000;
+      const timers = (cardsData.timers || []).map((tm) => ({
+        id: tm.id,
+        label: tm.label,
+        seconds_left: Math.max(0, Math.round((tm.end_ts || 0) - nowSec)),
+      }));
+      return { count: timers.length, timers };
+    }
+    if (t === 'query_alarms') {
+      const alarms = cardsData.alarms || [];
+      return { count: alarms.length, active_count: alarms.filter((a) => a.enabled).length, alarms };
+    }
+    if (t === 'get_current_time') {
+      const now = new Date();
+      return { time: now.toLocaleTimeString(), date: now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) };
+    }
+    return { error: `Unknown built-in tool ${tool}` };
+  }
+
+  async function dispatchUiCommand(cmd) {
+    if (!cmd || typeof cmd !== 'object') return;
+    if (cmd.type === 'dismiss_ring' || cmd.type === 'stop_timer') {
+      $('ringOverlay')?.classList.remove('active');
+      if (ringInterval) {
+        clearInterval(ringInterval);
+        ringInterval = null;
+      }
+      if (IS_PREVIEW && cmd.type === 'stop_timer') {
+        cardsData.timers = [];
+        renderAllCards();
+      }
+      return;
+    }
+    if (cmd.type === 'open_page' && typeof cmd.page === 'number') {
+      goToPage(cmd.page);
+      return;
+    }
+    if (cmd.type === 'app_tool_call' || (cmd.type === 'app_command' && cmd.appId)) {
+      const requestId = cmd.requestId || null;
+      const appId = String(cmd.appId || '');
+      const tool = String(cmd.tool || cmd.command || '');
+      const params = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+
+      // Built-in card query (used in Studio preview simulator)
+      if (appId.startsWith('builtin-')) {
+        const res = runPreviewBuiltinQuery(appId, tool, params);
+        const pageForBuiltin = appId === 'builtin-quests' ? 1 : appId === 'builtin-alarms' ? 2 : 0;
+        goToPage(pageForBuiltin);
+        sendToolResultOut(requestId, appId, tool, res, null);
+        return;
+      }
+
+      // Switch to the app's page and pulse it so Myles sees it react!
+      highlightCustomCards([appId]);
+
+      // 1. Built-in card mod handler
+      const handlers = voiceCommandListeners.get(appId);
+      if (handlers && handlers.size > 0) {
+        let lastResult = { ok: true, handled: true };
+        for (const fn of handlers) {
+          try {
+            const ret = await fn(tool, params);
+            if (ret !== undefined) lastResult = ret;
+          } catch (err) {
+            console.error(`Tool error (${appId}:${tool}):`, err);
+            sendToolResultOut(requestId, appId, tool, null, err.message);
+            return;
+          }
+        }
+        sendToolResultOut(requestId, appId, tool, lastResult, null);
+        return;
+      }
+
+      // 2. Standalone custom card iframe
+      const escaped = CSS.escape(appId);
+      const iframe = document.querySelector(`.custom-app-card[data-app-id="${escaped}"] iframe`);
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ type: 'bobbyToolCall', requestId, appId, tool, command: tool, params }, '*');
+        return;
+      }
+
+      sendToolResultOut(requestId, appId, tool, null, `App "${appId}" is not mounted or has no tool handler.`);
+    }
+  }
+
   function buildAppSrcDoc(app) {
     const safeCss = String(app.css || '');
     const safeHtml = String(app.html || '');
-    const safeJs = String(app.js || '');
+    const safeJs = String(app.js || '').replace(/<\/script>/gi, '<\\/script>');
     const accent = String(app.accent || '#38bdf8');
     return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
 <style>
-  :root { --accent: ${accent}; }
+  :root {
+    --accent: ${accent};
+    --app-accent: ${accent};
+    --surface: rgba(15, 22, 41, 0.72);
+    --border: rgba(148, 163, 184, 0.2);
+    --text: #f8fafc;
+    --text-dim: #94a3b8;
+    --emerald: #34d399;
+    --gold: #fbbf24;
+    --coral: #fb7185;
+    --font-display: "Fredoka", "Inter", system-ui, sans-serif;
+    --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
-    margin: 0; padding: 14px 16px; width: 100%; height: 100%;
-    background: transparent; color: #f8fafc;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    margin: 0; padding: 12px 16px; width: 100%; height: 100%;
+    background: transparent; color: var(--text);
+    font-family: var(--font-body);
     overflow: auto;
   }
+  #app-root { width: 100%; height: 100%; }
   button {
-    font-family: inherit; cursor: pointer; border-radius: 12px;
-    border: 1px solid rgba(148,163,184,0.28); background: rgba(30,41,59,0.85);
-    color: #f8fafc; padding: 9px 14px; font-weight: 700; font-size: 0.92rem;
+    font-family: var(--font-display); cursor: pointer; border-radius: 999px;
+    border: 1px solid rgba(148,163,184,0.28); background: rgba(255,255,255,0.06);
+    color: var(--text); padding: 9px 16px; font-weight: 700; font-size: 0.9rem;
+    transition: transform 0.12s, background 0.15s, border-color 0.15s;
   }
+  button:hover { border-color: var(--accent); background: rgba(255,255,255,0.11); }
   button:active { transform: scale(0.96); }
+  .dex-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .dex-label { font-family: var(--font-display); font-size: 0.95rem; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 8px; }
+  .dex-sub { font-size: 0.8rem; color: var(--text-dim); }
+  .dex-btn { min-height: 40px; padding: 0 16px; border-radius: 999px; }
+  .dex-btn-accent {
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #000));
+    border-color: color-mix(in srgb, var(--accent) 65%, #fff);
+    color: #fff;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .dex-switch {
+    width: 50px; height: 28px; border-radius: 999px; border: none; background: #334155;
+    position: relative; cursor: pointer; flex-shrink: 0; padding: 0; transition: background 0.2s;
+  }
+  .dex-switch::after {
+    content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: transform 0.2s;
+  }
+  .dex-switch.on, .dex-switch[aria-checked="true"] { background: var(--emerald); }
+  .dex-switch.on::after, .dex-switch[aria-checked="true"]::after { transform: translateX(22px); }
   ${safeCss}
 </style>
 </head>
 <body>
   <div id="app-root">${safeHtml}</div>
   <script>
-    try {
-      const root = document.getElementById('app-root');
-      const api = {
-        accent: ${JSON.stringify(accent)},
-        save(key, val) { try { localStorage.setItem('bobby_app_' + ${JSON.stringify(app.id || 'x')} + '_' + key, JSON.stringify(val)); } catch(e) {} },
-        load(key, fallback) { try { const v = localStorage.getItem('bobby_app_' + ${JSON.stringify(app.id || 'x')} + '_' + key); return v !== null ? JSON.parse(v) : fallback; } catch(e) { return fallback; } }
-      };
-      ${safeJs}
-    } catch (err) {
-      document.body.innerHTML = '<div style="color:#fda4af;font-family:monospace;font-size:13px;">App Error: ' + err.message + '</div>';
-    }
+    window.root = document.getElementById('app-root');
+    const __toolHandlers = [];
+    const __appId = ${JSON.stringify(app.id || 'x')};
+    window.addEventListener('message', async function(ev) {
+      if (!ev.data || (ev.data.type !== 'bobbyToolCall' && ev.data.type !== 'bobbyVoiceCommand')) return;
+      const toolName = ev.data.tool || ev.data.command;
+      const params = ev.data.params || {};
+      const requestId = ev.data.requestId || null;
+      let lastResult = { ok: true, handled: __toolHandlers.length > 0 };
+      let errMsg = null;
+      for (const fn of __toolHandlers) {
+        try {
+          const ret = await fn(toolName, params);
+          if (ret !== undefined) lastResult = ret;
+        } catch (err) {
+          errMsg = err && err.message ? err.message : String(err);
+        }
+      }
+      if (requestId) {
+        window.parent.postMessage({ type: 'bobbyInnerToolResult', requestId, appId: __appId, tool: toolName, result: lastResult, error: errMsg }, '*');
+      }
+    });
+    window.api = {
+      accent: ${JSON.stringify(accent)},
+      save(key, val) { try { localStorage.setItem('bobby_app_' + __appId + '_' + key, JSON.stringify(val)); } catch(e) {} },
+      load(key, fallback) { try { const v = localStorage.getItem('bobby_app_' + __appId + '_' + key); return v !== null ? JSON.parse(v) : fallback; } catch(e) { return fallback; } },
+      reportState(state) { window.parent.postMessage({ type: 'bobbyInnerAppState', appId: __appId, state: state || {} }, '*'); },
+      onToolCall(fn) { if (typeof fn === 'function') __toolHandlers.push(fn); },
+      onVoiceCommand(fn) { if (typeof fn === 'function') __toolHandlers.push(fn); }
+    };
+    window.addEventListener('error', function(ev) {
+      var box = document.createElement('div');
+      box.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(244,63,94,0.18);border:1px solid rgba(244,63,94,0.5);color:#fda4af;font-family:monospace;font-size:12px;';
+      box.textContent = 'App Error: ' + (ev.message || 'Unknown script error');
+      document.body.appendChild(box);
+    });
+  <\/script>
+  <script>
+    ${safeJs}
   <\/script>
 </body>
 </html>`;
   }
 
-  async function loadCustomApps() {
+  const IS_EMBEDDED = window.parent && window.parent !== window;
+
+  function highlightCustomCards(highlightIds = []) {
+    if (!Array.isArray(highlightIds) || !highlightIds.length) return;
+    const matched = [];
+    let firstTargetPage = null;
+
+    highlightIds.forEach((id) => {
+      const escaped = CSS.escape(String(id));
+      const customEl = document.querySelector(`.custom-app-card[data-app-id="${escaped}"]`);
+      if (customEl) {
+        matched.push(customEl);
+        if (firstTargetPage === null) firstTargetPage = 3;
+      }
+      const modEl = document.querySelector(`.card-mod-item[data-app-id="${escaped}"]`);
+      if (modEl) {
+        matched.push(modEl);
+        const hostCardId = modEl.dataset.hostCard;
+        const hostCard = hostCardId ? $(hostCardId) : null;
+        if (hostCard && !matched.includes(hostCard)) matched.push(hostCard);
+        if (firstTargetPage === null && modEl.dataset.targetPage !== undefined) {
+          firstTargetPage = Number(modEl.dataset.targetPage);
+        }
+      }
+    });
+
+    if (firstTargetPage !== null) {
+      goToPage(firstTargetPage);
+    }
+    if (!matched.length) return;
+
+    // Scroll smoothly to the first touched custom card (built-in page cards are already full-frame)
+    const firstScrollable = matched.find((el) => el.classList.contains('custom-app-card'));
+    if (firstScrollable) {
+      setTimeout(() => {
+        firstScrollable.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      }, 120);
+    }
+
+    // Pulse all touched cards for ~2.8 seconds
+    matched.forEach((el) => {
+      el.classList.remove('just-updated');
+      void el.offsetWidth;
+      el.classList.add('just-updated');
+      setTimeout(() => el.classList.remove('just-updated'), 2900);
+    });
+  }
+
+  function mountBuiltInCardMod(app, targetCfg) {
+    const slot = $(targetCfg.slotId);
+    if (!slot) return;
+
+    const item = document.createElement('div');
+    item.className = 'card-mod-item';
+    item.dataset.appId = app.id || '';
+    item.dataset.hostCard = targetCfg.cardId;
+    item.dataset.targetPage = String(targetCfg.page);
+    item.style.setProperty('--app-accent', app.accent || '#38bdf8');
+    // Keep interactive controls inside a mod from triggering parent card clicks
+    item.addEventListener('click', (e) => e.stopPropagation());
+
+    if (IS_EMBEDDED) {
+      const bar = document.createElement('div');
+      bar.className = 'card-mod-bar';
+      bar.innerHTML = `
+        <div class="card-mod-title"><span>${escapeHtml(app.icon || '⚡')}</span><span>${escapeHtml(app.title || 'Card Mod')}</span></div>
+        <button class="custom-code-btn" type="button" title="View syntax-highlighted code">&lt;/&gt; Code</button>`;
+      bar.querySelector('.custom-code-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.parent.postMessage({ type: 'bobbyInspectCard', appId: app.id }, '*');
+      });
+      item.appendChild(bar);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'card-mod-body';
+    body.id = `mod-root-${app.id || 'x'}`;
+    body.innerHTML = String(app.html || '');
+    item.appendChild(body);
+    slot.appendChild(item);
+
+    if (app.css && String(app.css).trim()) {
+      const styleEl = document.createElement('style');
+      styleEl.dataset.bobbyMod = app.id || 'mod';
+      styleEl.textContent = String(app.css);
+      document.head.appendChild(styleEl);
+    }
+
+    if (app.js && String(app.js).trim()) {
+      const modListeners = [];
+      const modApi = {
+        accent: app.accent || '#38bdf8',
+        save(key, val) {
+          try {
+            localStorage.setItem(`bobby_app_${app.id || 'x'}_${key}`, JSON.stringify(val));
+          } catch (_) {}
+        },
+        load(key, fallback) {
+          try {
+            const v = localStorage.getItem(`bobby_app_${app.id || 'x'}_${key}`);
+            return v !== null ? JSON.parse(v) : fallback;
+          } catch (_) {
+            return fallback;
+          }
+        },
+        onClockTick(fn) {
+          if (typeof fn === 'function') {
+            clockTickListeners.add(fn);
+            modListeners.push(fn);
+          }
+        },
+        reportState(state) {
+          publishAppState(app.id, state);
+        },
+        onToolCall(fn) {
+          if (typeof fn === 'function' && app.id) {
+            if (!voiceCommandListeners.has(app.id)) voiceCommandListeners.set(app.id, new Set());
+            voiceCommandListeners.get(app.id).add(fn);
+          }
+        },
+        onVoiceCommand(fn) {
+          if (typeof fn === 'function' && app.id) {
+            if (!voiceCommandListeners.has(app.id)) voiceCommandListeners.set(app.id, new Set());
+            voiceCommandListeners.get(app.id).add(fn);
+          }
+        },
+        onCleanup(fn) {
+          if (typeof fn === 'function') modCleanups.push(fn);
+        },
+      };
+
+      modCleanups.push(() => {
+        modListeners.forEach((fn) => clockTickListeners.delete(fn));
+        if (app.id) voiceCommandListeners.delete(app.id);
+      });
+
+      try {
+        const rawJs = String(app.js);
+        const declaresRoot = /\b(?:const|let|var)\s+root\b/.test(rawJs);
+        const patchedJs = rawJs.replace(/document\.getElementById\(\s*['"]app-root['"]\s*\)/g, '__bobbyRoot');
+        const preamble = declaresRoot ? '' : 'const root = __bobbyRoot;\n';
+        const runner = new Function('__bobbyRoot', 'api', preamble + patchedJs);
+        runner(body, modApi);
+      } catch (err) {
+        const errDiv = document.createElement('div');
+        errDiv.style.cssText = 'margin-top:6px;color:#fda4af;font-family:monospace;font-size:12px;';
+        errDiv.textContent = `Mod Error: ${err.message}`;
+        body.appendChild(errDiv);
+      }
+    }
+  }
+
+  async function loadCustomApps(highlightIds = []) {
     const grid = $('customAppsGrid');
     if (!grid) return;
+
+    // Clean up previous built-in card mods before re-mounting
+    modCleanups.forEach((fn) => {
+      try { fn(); } catch (_) {}
+    });
+    modCleanups = [];
+    document.querySelectorAll('style[data-bobby-mod]').forEach((el) => el.remove());
+    Object.values(TARGET_MAP).forEach((cfg) => {
+      const slot = $(cfg.slotId);
+      if (slot) slot.innerHTML = '';
+    });
+
     try {
       const res = await fetch(`./custom_apps.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error('No custom apps file');
       const apps = await res.json();
-      if (!Array.isArray(apps) || apps.length === 0) {
+      const allApps = Array.isArray(apps) ? apps : [];
+
+      const builtInMods = [];
+      const standaloneApps = [];
+      allApps.forEach((app) => {
+        if (app.target && TARGET_MAP[app.target]) builtInMods.push(app);
+        else standaloneApps.push(app);
+      });
+
+      builtInMods.forEach((mod) => mountBuiltInCardMod(mod, TARGET_MAP[mod.target]));
+
+      if (standaloneApps.length === 0) {
         grid.innerHTML = `
           <div class="custom-empty">
             <div style="font-size:2.4rem;">⚡🧩⚡</div>
             <div style="font-family:var(--font-display); font-size:1.3rem; font-weight:800;">Myles's Custom Mini-Apps Deck</div>
             <div style="color:var(--text-dim); max-width:460px; font-size:0.95rem; line-height:1.5;">
-              No custom cards installed yet! Open <strong>Slide 15 (Mini App Studio)</strong> and ask Gemini to build a basketball score tracker, Pokémon quiz, dice roller, or countdown card—it will appear right here!
+              No standalone mini-apps yet! Ask Gemini to build a basketball shot tracker, Pokémon quiz, or soundboard—or ask it to add cool upgrades to your built-in Clock, Quests, or Alarms!
             </div>
           </div>`;
-        return;
+      } else {
+        grid.innerHTML = '';
+        standaloneApps.forEach((app) => {
+          const card = document.createElement('section');
+          card.className = `custom-app-card${IS_EMBEDDED ? ' studio-inspectable' : ''}`;
+          card.dataset.appId = app.id || '';
+          card.style.setProperty('--app-accent', app.accent || '#38bdf8');
+          card.innerHTML = `
+            <div class="custom-app-head" ${IS_EMBEDDED ? 'title="Click to inspect HTML / CSS / JS code"' : ''}>
+              <div class="custom-app-title"><span>${escapeHtml(app.icon || '⚡')}</span><span>${escapeHtml(app.title || 'Custom App')}</span></div>
+              ${
+                IS_EMBEDDED
+                  ? `<button class="custom-code-btn" type="button" data-inspect-app="${escapeHtml(app.id || '')}" title="View syntax-highlighted code">&lt;/&gt; Code</button>`
+                  : `<span class="custom-app-badge">CUSTOM APP</span>`
+              }
+            </div>`;
+
+          if (IS_EMBEDDED) {
+            const head = card.querySelector('.custom-app-head');
+            head.addEventListener('click', () => {
+              grid.querySelectorAll('.custom-app-card.inspect-active').forEach((c) => c.classList.remove('inspect-active'));
+              card.classList.add('inspect-active');
+              window.parent.postMessage({ type: 'bobbyInspectCard', appId: app.id }, '*');
+            });
+          }
+
+          const iframe = document.createElement('iframe');
+          iframe.className = 'custom-app-frame';
+          iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+          iframe.srcdoc = buildAppSrcDoc(app);
+          card.appendChild(iframe);
+          grid.appendChild(card);
+        });
       }
 
-      grid.innerHTML = '';
-      apps.forEach((app) => {
-        const card = document.createElement('section');
-        card.className = 'custom-app-card';
-        card.style.setProperty('--app-accent', app.accent || '#38bdf8');
-        card.innerHTML = `
-          <div class="custom-app-head">
-            <div class="custom-app-title"><span>${escapeHtml(app.icon || '⚡')}</span><span>${escapeHtml(app.title || 'Custom App')}</span></div>
-            <span class="custom-app-badge">CUSTOM APP</span>
-          </div>`;
-        const iframe = document.createElement('iframe');
-        iframe.className = 'custom-app-frame';
-        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-        iframe.srcdoc = buildAppSrcDoc(app);
-        card.appendChild(iframe);
-        grid.appendChild(card);
-      });
+      if (Array.isArray(highlightIds) && highlightIds.length > 0) {
+        highlightCustomCards(highlightIds);
+      }
     } catch (_) {
       grid.innerHTML = `
         <div class="custom-empty">
@@ -823,7 +1246,27 @@
   window.addEventListener('message', (e) => {
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'gotoPage') goToPage(Number(e.data.page));
-    if (e.data.type === 'reloadCustomApps') loadCustomApps();
+    if (e.data.type === 'reloadCustomApps') {
+      loadCustomApps(e.data.highlightIds || []);
+    }
+    if (e.data.type === 'highlightCards') {
+      highlightCustomCards(e.data.highlightIds || []);
+    }
+    if (e.data.type === 'clearInspectActive') {
+      $('customAppsGrid')?.querySelectorAll('.custom-app-card.inspect-active').forEach((c) => c.classList.remove('inspect-active'));
+    }
+    if (e.data.type === 'uiCommand') {
+      dispatchUiCommand(e.data.data);
+    }
+    if (e.data.type === 'bobbyInnerAppState' && e.data.appId) {
+      publishAppState(e.data.appId, e.data.state || {});
+    }
+    if (e.data.type === 'bobbyInnerToolResult' && e.data.requestId) {
+      sendToolResultOut(e.data.requestId, e.data.appId, e.data.tool, e.data.result, e.data.error);
+    }
+    if (e.data.type === 'getStudioSnapshot' && IS_EMBEDDED) {
+      window.parent.postMessage({ type: 'bobbyStudioSnapshot', cards: cardsData, appStates: reportedAppStates }, '*');
+    }
   });
 
   // ===== INIT: PREVIEW SIM vs REAL PI SSE =====
@@ -876,6 +1319,8 @@
           } else if (msg.type === 'cards') {
             cardsData = msg.data;
             renderAllCards();
+          } else if (msg.type === 'ui_command') {
+            dispatchUiCommand(msg.data);
           }
         } catch (_) {}
       };

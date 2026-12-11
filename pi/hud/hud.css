@@ -303,6 +303,28 @@ body.night-mode .hero-time {
   align-items: center;
 }
 
+/* Compact hero clock cleanly whenever a built-in clock mod is installed */
+.clock-card:has(.card-mods-slot:not(:empty)) {
+  padding: 20px 26px;
+}
+.clock-card:has(.card-mods-slot:not(:empty)) .clock-hero-wrap {
+  margin: 12px 0 8px;
+}
+.clock-card:has(.card-mods-slot:not(:empty)) .hero-time {
+  font-size: 4.9rem;
+}
+.clock-card:has(.card-mods-slot:not(:empty)) .hero-date {
+  font-size: 1.12rem;
+  margin-top: 4px;
+}
+.clock-card:has(.card-mods-slot:not(:empty)) .live-pills {
+  min-height: 32px;
+}
+.clock-card:has(.card-mods-slot:not(:empty)) .card-mods-slot {
+  margin-top: 8px;
+  padding-top: 10px;
+}
+
 .ambient-pill {
   display: inline-flex;
   align-items: center;
@@ -769,7 +791,7 @@ body.night-mode .hero-time {
   grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
   gap: 18px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 8px 10px 12px 8px;
 }
 
 .custom-app-card {
@@ -812,6 +834,201 @@ body.night-mode .hero-time {
   border-radius: 999px;
   background: color-mix(in srgb, var(--app-accent, #38bdf8) 18%, transparent);
   color: var(--app-accent, #38bdf8);
+}
+
+.custom-app-card.studio-inspectable .custom-app-head {
+  cursor: pointer;
+  transition: background 0.16s;
+}
+
+.custom-app-card.studio-inspectable .custom-app-head:hover {
+  background: color-mix(in srgb, var(--app-accent, #38bdf8) 14%, rgba(6, 9, 19, 0.72));
+}
+
+.custom-app-card.inspect-active {
+  border-color: var(--app-accent, #38bdf8);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent, #38bdf8) 45%, transparent), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.custom-code-btn {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--app-accent, #38bdf8) 55%, transparent);
+  background: color-mix(in srgb, var(--app-accent, #38bdf8) 16%, rgba(6, 9, 19, 0.8));
+  color: #e0f2fe;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s;
+}
+
+.custom-code-btn:hover {
+  background: color-mix(in srgb, var(--app-accent, #38bdf8) 32%, rgba(6, 9, 19, 0.85));
+  transform: translateY(-1px);
+}
+
+.custom-app-card.just-updated,
+.glass-card.just-updated,
+.section-card.just-updated,
+.card-mod-item.just-updated {
+  animation: appPulseGlow 0.9s ease-in-out 3;
+  z-index: 5;
+}
+
+/* Built-in Card Enhancement Slots (e.g. Mods on Home Clock, Quests, Alarms) */
+.card-mods-slot:empty {
+  display: none;
+}
+
+.card-mods-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.card-mod-item {
+  position: relative;
+  background: rgba(6, 9, 19, 0.52);
+  border: 1px solid color-mix(in srgb, var(--app-accent, var(--accent-2)) 35%, rgba(148, 163, 184, 0.18));
+  border-radius: 16px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-mod-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-mod-title {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Shared BOBBY-DEX Design System Primitives (used by built-in mods & custom apps) */
+.dex-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dex-label {
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dex-sub {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.dex-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s, border-color 0.15s;
+}
+
+.dex-btn:hover {
+  border-color: var(--app-accent, var(--accent-2));
+  background: color-mix(in srgb, var(--app-accent, var(--accent-2)) 16%, rgba(255, 255, 255, 0.06));
+}
+
+.dex-btn:active {
+  transform: scale(0.96);
+}
+
+.dex-btn-accent {
+  border-color: color-mix(in srgb, var(--app-accent, var(--accent)) 65%, #fff);
+  background: linear-gradient(135deg, var(--app-accent, var(--accent)), color-mix(in srgb, var(--app-accent, var(--accent)) 72%, #000));
+  color: #fff;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--app-accent, var(--accent)) 35%, transparent);
+}
+
+.dex-switch {
+  width: 50px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: #334155;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s;
+  padding: 0;
+}
+
+.dex-switch::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s;
+}
+
+.dex-switch.on,
+.dex-switch[aria-checked="true"] {
+  background: var(--emerald);
+}
+
+.dex-switch.on::after,
+.dex-switch[aria-checked="true"]::after {
+  transform: translateX(22px);
+}
+
+@keyframes appPulseGlow {
+  0%, 100% {
+    border-color: color-mix(in srgb, var(--app-accent, #38bdf8) 55%, rgba(255, 255, 255, 0.25));
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--app-accent, #38bdf8) 35%, transparent),
+      0 0 16px color-mix(in srgb, var(--app-accent, #38bdf8) 35%, transparent);
+    transform: scale(1);
+  }
+  50% {
+    border-color: #ffffff;
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--app-accent, #38bdf8) 82%, #ffffff),
+      0 0 42px var(--app-accent, #38bdf8),
+      0 0 64px color-mix(in srgb, var(--app-accent, #38bdf8) 55%, #38bdf8);
+    transform: scale(1.016);
+  }
 }
 
 .custom-app-frame {
