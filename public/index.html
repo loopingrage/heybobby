@@ -1181,6 +1181,7 @@
               <div class="btn-row" style="gap:6px;">
                 <button id="studioWakeBtn" class="btn btn-ghost btn-sm studio-wake-btn" type="button" title='Enable hands-free "Hey Bobby" wake word listening using your laptop mic'>👂 Hey Bobby: OFF</button>
                 <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">🔄</button>
+                <button id="studioFullscreenBtn" class="btn btn-ghost btn-sm" type="button" title="Full-screen BOBBY-DEX mode (press Esc to exit)">⛶</button>
                 <button id="openStudioToolsBtn" class="btn btn-ghost btn-sm" type="button" title="Configure Bobby Mini-MCP tools, card state &amp; test voice queries">🔌 Tools</button>
                 <button id="pushGitStudioBtn" class="btn btn-amber btn-sm" type="button" style="display:none;" title="Commit &amp; push your custom apps to GitHub">⬆️ Push to Git</button>
                 <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push to Pi</button>
@@ -1189,6 +1190,7 @@
             </div>
 
             <div id="studioIframeStage" class="studio-iframe-stage">
+              <button id="studioExitFsBtn" class="studio-exit-fs-btn" type="button" title="Exit Full Screen (Esc)">✕ Exit Full Screen <kbd>Esc</kbd></button>
               <div id="studioIframeScaler" class="studio-iframe-scaler">
                 <iframe id="studioHudFrame" src="/hud/?page=3" title="Live BOBBY-DEX Assistant UI"></iframe>
               </div>
@@ -1197,7 +1199,10 @@
             <div id="installedAppsBar" class="installed-apps-bar"></div>
           </div>
 
-          <!-- RIGHT COLUMN: CODE INSPECTOR (ABOVE CHAT) + SLIM COLLAPSIBLE GEMINI CHAT -->
+          <!-- DRAGGABLE RESIZE HANDLE FOR RIGHT SIDE PANEL -->
+          <div id="studioResizeHandle" class="studio-resizer" role="separator" aria-orientation="vertical" title="Drag to resize side panel (double-click to reset)"></div>
+
+          <!-- RIGHT COLUMN: FULL-HEIGHT CHAT OR CODE/TOOLS INSPECTOR (PRESERVES WIDTH!) -->
           <div id="studioRightCol" class="studio-right-col">
             <!-- SYNTAX-HIGHLIGHTED CARD CODE VIEWER (OPENS ABOVE CHAT ON CARD CLICK) -->
             <div id="studioCodeDrawer" class="studio-pane studio-code-drawer">

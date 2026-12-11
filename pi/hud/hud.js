@@ -1352,6 +1352,14 @@
     }
   });
 
+  if (IS_EMBEDDED) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        window.parent.postMessage({ type: 'bobbyExitFullscreen' }, '*');
+      }
+    });
+  }
+
   // ===== INIT: PREVIEW SIM vs REAL PI SSE =====
   renderAllCards();
 

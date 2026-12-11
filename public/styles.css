@@ -1551,24 +1551,110 @@ code {
 }
 
 .studio-grid {
+  --studio-right-w: 420px;
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 12px;
-  transition: grid-template-columns 0.22s ease;
+  grid-template-columns: minmax(0, 1fr) 12px var(--studio-right-w);
+  gap: 0;
+  transition: grid-template-columns 0.18s ease;
 }
 
-.studio-grid.code-open {
-  grid-template-columns: minmax(0, 1fr) 430px;
+.studio-grid.is-resizing {
+  transition: none;
+  user-select: none;
+  cursor: col-resize;
+}
+
+.studio-grid.is-resizing #studioHudFrame {
+  pointer-events: none;
 }
 
 .studio-grid.chat-collapsed:not(.code-open) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.studio-grid.chat-collapsed:not(.code-open) .studio-right-col {
+.studio-grid.chat-collapsed:not(.code-open) .studio-right-col,
+.studio-grid.chat-collapsed:not(.code-open) .studio-resizer {
   display: none;
+}
+
+.studio-resizer {
+  position: relative;
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.studio-resizer::after {
+  content: "";
+  width: 4px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  transition: background 0.15s, height 0.15s, box-shadow 0.15s;
+}
+
+.studio-resizer:hover::after,
+.studio-grid.is-resizing .studio-resizer::after {
+  background: var(--cyan);
+  height: 76px;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.65);
+}
+
+/* Full-Screen Browser Mode for BOBBY-DEX Simulator */
+.studio-iframe-stage.studio-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  border-radius: 0;
+  border: none;
+  padding: 12px;
+  background: #040711;
+}
+
+.studio-exit-fs-btn {
+  display: none;
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10001;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(10, 15, 31, 0.85);
+  backdrop-filter: blur(10px);
+  color: #e2e8f0;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.42;
+  transition: opacity 0.18s, border-color 0.18s, background 0.18s;
+}
+
+.studio-exit-fs-btn:hover {
+  opacity: 1;
+  border-color: var(--cyan);
+  background: rgba(15, 23, 42, 0.96);
+}
+
+.studio-exit-fs-btn kbd {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.studio-iframe-stage.studio-fullscreen .studio-exit-fs-btn {
+  display: inline-flex;
 }
 
 .studio-grid.chat-collapsed .studio-chat-pane,

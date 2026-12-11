@@ -510,6 +510,10 @@
   // Keyboard Controls: Escape stops voice; Left/Right steps card-by-card & narrates!
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (studioFullscreenActive) {
+        setStudioFullscreen(false);
+        return;
+      }
       stopNarration();
       stopStoryAnimation();
       toggleSshPopover(false);
@@ -1733,6 +1737,68 @@
     setTimeout(() => $('studioPromptInput')?.focus(), 80);
   });
 
+  // Resizable Right Side Panel (Preserved Width Across Chat & Code/Tools + localStorage!)
+  const DEFAULT_STUDIO_RIGHT_W = 420;
+  function applyStudioRightWidth(px, persist = true) {
+    const grid = $('studioGrid');
+    if (!grid) return;
+    const gridW = grid.clientWidth || window.innerWidth - 260;
+    const maxW = Math.max(360, Math.floor(gridW * 0.68));
+    const clamped = Math.round(Math.max(280, Math.min(maxW, Number(px) || DEFAULT_STUDIO_RIGHT_W)));
+    grid.style.setProperty('--studio-right-w', `${clamped}px`);
+    if (persist) localStorage.setItem('bobby_studio_right_w', String(clamped));
+    scaleStudioIframe();
+  }
+
+  const savedStudioRightW = Number(localStorage.getItem('bobby_studio_right_w'));
+  if (savedStudioRightW >= 280) {
+    $('studioGrid')?.style.setProperty('--studio-right-w', `${savedStudioRightW}px`);
+  }
+
+  const studioResizeHandle = $('studioResizeHandle');
+  if (studioResizeHandle) {
+    let draggingResize = false;
+    studioResizeHandle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      draggingResize = true;
+      $('studioGrid')?.classList.add('is-resizing');
+      studioResizeHandle.setPointerCapture?.(e.pointerId);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!draggingResize) return;
+      const grid = $('studioGrid');
+      if (!grid) return;
+      const rect = grid.getBoundingClientRect();
+      const nextW = rect.right - e.clientX;
+      applyStudioRightWidth(nextW, false);
+    });
+    const endResize = () => {
+      if (!draggingResize) return;
+      draggingResize = false;
+      const grid = $('studioGrid');
+      grid?.classList.remove('is-resizing');
+      const currentVal = parseInt(grid?.style.getPropertyValue('--studio-right-w') || '', 10);
+      if (currentVal >= 280) localStorage.setItem('bobby_studio_right_w', String(currentVal));
+      setTimeout(scaleStudioIframe, 30);
+    };
+    window.addEventListener('pointerup', endResize);
+    window.addEventListener('pointercancel', endResize);
+    studioResizeHandle.addEventListener('dblclick', () => applyStudioRightWidth(DEFAULT_STUDIO_RIGHT_W, true));
+  }
+
+  // Full-Screen Browser Mode for BOBBY-DEX Simulator (Esc to exit!)
+  let studioFullscreenActive = false;
+  function setStudioFullscreen(active) {
+    studioFullscreenActive = Boolean(active);
+    const stage = $('studioIframeStage');
+    if (!stage) return;
+    stage.classList.toggle('studio-fullscreen', studioFullscreenActive);
+    setTimeout(scaleStudioIframe, 20);
+    setTimeout(scaleStudioIframe, 120);
+  }
+  $('studioFullscreenBtn')?.addEventListener('click', () => setStudioFullscreen(true));
+  $('studioExitFsBtn')?.addEventListener('click', () => setStudioFullscreen(false));
+
   // ===== MINI-MCP STATE, TOOL REGISTRY & CODE INSPECTOR (OPENS ABOVE CHAT) =====
   const BUILTIN_MCP_APPS = [
     {
@@ -2362,6 +2428,9 @@
     }
     if (e.data.type === 'bobbyStudioMuteChanged') {
       if (e.data.muted && studioWakeEnabled) stopStudioWakeWord();
+    }
+    if (e.data.type === 'bobbyExitFullscreen' && studioFullscreenActive) {
+      setStudioFullscreen(false);
     }
   });
 
