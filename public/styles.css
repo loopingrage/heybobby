@@ -1571,20 +1571,31 @@ code {
   display: none;
 }
 
-.studio-grid.chat-collapsed .studio-chat-pane {
+.studio-grid.chat-collapsed .studio-chat-pane,
+.studio-grid.code-open .studio-chat-pane {
   display: none;
-}
-
-.studio-grid.chat-collapsed.code-open .studio-code-drawer {
-  flex: 1;
-  max-height: none;
 }
 
 .studio-expand-chat-btn {
   display: none;
 }
 
-.studio-grid.chat-collapsed .studio-expand-chat-btn {
+.studio-wake-btn.active {
+  border-color: rgba(16, 185, 129, 0.85);
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.25);
+}
+
+.studio-wake-btn.listening {
+  border-color: rgba(56, 189, 248, 0.9);
+  background: rgba(56, 189, 248, 0.24);
+  color: #e0f2fe;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+}
+
+.studio-grid.chat-collapsed .studio-expand-chat-btn,
+.studio-grid.code-open .studio-expand-chat-btn {
   display: inline-flex;
 }
 
@@ -1616,12 +1627,12 @@ code {
   min-height: 0;
 }
 
-/* Syntax-Highlighted Code Inspector (Above Chat Window) */
+/* Syntax-Highlighted Code & Mini-MCP Tools Inspector (Full-Height Right Sidebar) */
 .studio-code-drawer {
   display: none;
-  flex: 0 0 46%;
-  min-height: 190px;
-  max-height: 55%;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
   padding: 0;
   border-color: rgba(56, 189, 248, 0.45);
   background: #070c1a;

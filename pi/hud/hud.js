@@ -116,10 +116,11 @@
   }
 
   let tick = 0;
+  let studioDrivingAudio = false;
   function animateWaves() {
     tick++;
     const active = appState === 'LISTENING' || appState === 'SPEAKING';
-    const lvl = IS_PREVIEW && active ? 0.55 + Math.sin(tick * 0.14) * 0.3 : audioLevel;
+    const lvl = IS_PREVIEW && !studioDrivingAudio && active ? 0.55 + Math.sin(tick * 0.14) * 0.3 : audioLevel;
 
     const midBig = (bigEqBars.length - 1) / 2;
     bigEqBars.forEach((bar, i) => {
@@ -278,7 +279,12 @@
   });
 
   $('closeSheetBtn').addEventListener('click', closeOverlay);
-  $('dismissListenBtn').addEventListener('click', closeOverlay);
+  $('dismissListenBtn').addEventListener('click', () => {
+    closeOverlay();
+    if (IS_EMBEDDED) {
+      window.parent.postMessage({ type: 'bobbyStudioVoiceCancel' }, '*');
+    }
+  });
   $('toggleFullSpokenBtn').addEventListener('click', () => {
     $('sheetFullText').classList.toggle('open');
   });
@@ -706,6 +712,11 @@
 
   function handlePreview(path, body) {
     if (path === '/api/trigger') {
+      // When running inside Slide 15 Studio, delegate to the REAL laptop voice pipeline!
+      if (IS_EMBEDDED) {
+        window.parent.postMessage({ type: 'bobbyStudioVoiceTrigger' }, '*');
+        return { ok: true };
+      }
       setVisualState('LISTENING', 'Listening... ask Bobby anything!');
       setTimeout(() => setVisualState('THINKING', '"Why do black holes bend time?"'), 1500);
       setTimeout(() => runDemoSummary(), 2800);
@@ -715,11 +726,13 @@
     if (path === '/api/mute') {
       isMuted = !isMuted;
       setVisualState(isMuted ? 'MUTED' : 'IDLE', '', isMuted);
+      if (IS_EMBEDDED) window.parent.postMessage({ type: 'bobbyStudioMuteChanged', muted: isMuted }, '*');
       return { ok: true };
     }
     if (path === '/api/reset-chat') {
       latestResponse = null;
       renderGlanceCard();
+      if (IS_EMBEDDED) window.parent.postMessage({ type: 'bobbyStudioResetHistory' }, '*');
       return { ok: true };
     }
     if (path === '/api/cards/homework') {
@@ -820,19 +833,77 @@
 
   async function dispatchUiCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return;
-    if (cmd.type === 'dismiss_ring' || cmd.type === 'stop_timer') {
+    const t = String(cmd.type || '').toLowerCase();
+
+    if (t === 'dismiss_ring' || t === 'stop_timer' || t === 'cancel_timer' || t === 'dismiss_alarm' || t === 'stop_alarm') {
       $('ringOverlay')?.classList.remove('active');
       if (ringInterval) {
         clearInterval(ringInterval);
         ringInterval = null;
       }
-      if (IS_PREVIEW && cmd.type === 'stop_timer') {
-        cardsData.timers = [];
+      if (IS_PREVIEW && (t === 'stop_timer' || t === 'cancel_timer')) {
+        const needle = String(cmd.label || '').toLowerCase().trim();
+        if (cmd.id) {
+          cardsData.timers = (cardsData.timers || []).filter((x) => x.id !== cmd.id);
+        } else if (needle) {
+          const filtered = (cardsData.timers || []).filter((x) => !String(x.label || '').toLowerCase().includes(needle));
+          cardsData.timers = filtered.length === (cardsData.timers || []).length ? [] : filtered;
+        } else {
+          cardsData.timers = [];
+        }
         renderAllCards();
       }
       return;
     }
-    if (cmd.type === 'open_page' && typeof cmd.page === 'number') {
+
+    // Built-in card mutations when running in Studio Simulator preview mode
+    if (IS_PREVIEW) {
+      if (t === 'start_timer' && cmd.minutes) {
+        handlePreview('/api/cards/timer', { minutes: cmd.minutes, label: cmd.label || `${cmd.minutes}m Timer` });
+        return;
+      }
+      if (t === 'add_homework' && cmd.title) {
+        handlePreview('/api/cards/homework', { title: cmd.title, subject: cmd.subject || 'School', due: cmd.due || 'Soon' });
+        return;
+      }
+      if (t === 'complete_homework') {
+        const needle = String(cmd.title || '').toLowerCase().trim();
+        const found = (cardsData.homework || []).find((h) => (cmd.id && h.id === cmd.id) || (needle && String(h.title || '').toLowerCase().includes(needle)));
+        if (found) { found.done = true; renderAllCards(); }
+        return;
+      }
+      if (t === 'add_reminder' && cmd.text) {
+        handlePreview('/api/cards/reminder', { text: cmd.text, time_hint: cmd.time_hint || 'Today' });
+        return;
+      }
+      if (t === 'complete_reminder') {
+        const needle = String(cmd.text || '').toLowerCase().trim();
+        const found = (cardsData.reminders || []).find((r) => (cmd.id && r.id === cmd.id) || (needle && String(r.text || '').toLowerCase().includes(needle)));
+        if (found) { found.done = true; renderAllCards(); }
+        return;
+      }
+      if (t === 'add_alarm' && cmd.time) {
+        handlePreview('/api/cards/alarm', { time: cmd.time, label: cmd.label || 'Bobby Alarm' });
+        return;
+      }
+      if (t === 'toggle_alarm') {
+        const needle = String(cmd.label || '').toLowerCase().trim();
+        const found = (cardsData.alarms || []).find((a) => (cmd.id && a.id === cmd.id) || (needle && String(a.label || '').toLowerCase().includes(needle))) || (cardsData.alarms || [])[0];
+        if (found) {
+          found.enabled = typeof cmd.enabled === 'boolean' ? cmd.enabled : !found.enabled;
+          renderAllCards();
+        }
+        return;
+      }
+      if (t === 'delete_alarm') {
+        const needle = String(cmd.label || '').toLowerCase().trim();
+        cardsData.alarms = (cardsData.alarms || []).filter((a) => !((cmd.id && a.id === cmd.id) || (needle && String(a.label || '').toLowerCase().includes(needle))));
+        renderAllCards();
+        return;
+      }
+    }
+
+    if (t === 'open_page' && typeof cmd.page === 'number') {
       goToPage(cmd.page);
       return;
     }
@@ -1266,6 +1337,18 @@
     }
     if (e.data.type === 'getStudioSnapshot' && IS_EMBEDDED) {
       window.parent.postMessage({ type: 'bobbyStudioSnapshot', cards: cardsData, appStates: reportedAppStates }, '*');
+    }
+    if (e.data.type === 'studioState') {
+      if (e.data.state === 'IDLE') studioDrivingAudio = false;
+      else studioDrivingAudio = true;
+      setVisualState(e.data.state, e.data.subtitle || '', e.data.muted);
+    }
+    if (e.data.type === 'studioAudioLevel') {
+      studioDrivingAudio = true;
+      audioLevel = Number(e.data.level || 0);
+    }
+    if (e.data.type === 'studioResponse' && e.data.entry) {
+      renderResponseSummary(e.data.entry, true);
     }
   });
 

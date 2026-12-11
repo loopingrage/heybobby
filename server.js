@@ -938,22 +938,103 @@ app.put('/api/studio/apps/:appId/tools', (req, res) => {
   }
 });
 
-// Live Laptop Mini-MCP "Ask Bobby" Simulator (same protocol as Pi's bobby_engine.py!)
+// Real Wit.ai Speech-to-Text for Slide 15 True-to-Life Studio Simulator (same endpoint as Pi!)
+function parseWitChunkedJson(rawText) {
+  let best = '';
+  const text = String(rawText || '');
+  let idx = 0;
+  while (idx < text.length) {
+    while (idx < text.length && /\s/.test(text[idx])) idx++;
+    if (idx >= text.length) break;
+    if (text[idx] !== '{') {
+      idx++;
+      continue;
+    }
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let end = idx;
+    for (; end < text.length; end++) {
+      const ch = text[end];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            end++;
+            break;
+          }
+        }
+      }
+    }
+    const slice = text.slice(idx, end);
+    try {
+      const obj = JSON.parse(slice);
+      if (obj && typeof obj.text === 'string' && obj.text.trim()) {
+        best = obj.text.trim();
+      }
+    } catch (_) {}
+    idx = end;
+  }
+  return best;
+}
+
+app.post('/api/studio/voice-stt', async (req, res) => {
+  try {
+    const token = String(req.body?.witToken || '').trim();
+    const wavBase64 = String(req.body?.wavBase64 || '').trim();
+    if (!token) return res.status(400).json({ ok: false, error: 'Missing Wit.ai Server Token on Slide 8.' });
+    if (!wavBase64) return res.status(400).json({ ok: false, error: 'No audio captured.' });
+
+    const wavBuf = Buffer.from(wavBase64, 'base64');
+    serverLog('info', `[Studio Voice] Sending ${(wavBuf.length / 1024).toFixed(1)} KB WAV to Wit.ai STT...`);
+    const r = await fetch('https://api.wit.ai/speech?v=20240304', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'audio/wav',
+      },
+      body: wavBuf,
+      signal: AbortSignal.timeout(25000),
+    });
+
+    const raw = await r.text();
+    if (!r.ok) {
+      const msg = `Wit.ai error (${r.status}): ${raw.slice(0, 180)}`;
+      serverLog('error', `[Studio Voice] ${msg}`);
+      return res.status(r.status).json({ ok: false, error: msg });
+    }
+    const transcript = parseWitChunkedJson(raw);
+    serverLog('info', `[Studio Voice] Wit.ai transcript: "${transcript || '(silence)'}"`);
+    res.json({ ok: true, text: transcript });
+  } catch (err) {
+    serverLog('error', `[Studio Voice] STT exception: ${err.message}`);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Live Laptop Mini-MCP "Ask Bobby" Simulator (1-to-1 protocol match with Pi's bobby_engine.py!)
 app.post('/api/studio/simulate-ask', async (req, res) => {
   try {
-    const { prompt, geminiKey, geminiModel, persona, mylesProfile, builtInCards, appStates, toolExchange } = req.body || {};
+    const { prompt, geminiKey, geminiModel, persona, mylesProfile, builtInCards, appStates, history, toolExchange } = req.body || {};
     const apiKey = (geminiKey || '').trim();
     const model = (geminiModel || 'gemini-3.5-flash-lite').trim();
     if (!apiKey) return res.status(400).json({ ok: false, error: 'Add your Gemini API Key on Slide 8 first!' });
-    if (!prompt) return res.status(400).json({ ok: false, error: 'Type something to ask Bobby!' });
+    if (!prompt) return res.status(400).json({ ok: false, error: 'Type or speak something to ask Bobby!' });
 
     const apps = readCustomApps();
     const statesMap = appStates && typeof appStates === 'object' ? appStates : {};
     const cards = builtInCards && typeof builtInCards === 'object' ? builtInCards : {};
+    const nowSec = Date.now() / 1000;
     const hwList = (cards.homework || []).filter((h) => !h.done).map((h) => `[${h.id}] ${h.title} (${h.subject}, due ${h.due})`);
     const remList = (cards.reminders || []).filter((r) => !r.done).map((r) => `[${r.id}] ${r.text} (${r.time_hint})`);
     const almList = (cards.alarms || []).map((a) => `[${a.id}] ${a.time} - ${a.label} (${a.enabled ? 'ON' : 'OFF'})`);
-    const tmrList = (cards.timers || []).map((t) => `[${t.id}] ${t.label}`);
+    const tmrList = (cards.timers || []).map((t) => `[${t.id}] ${t.label} (${Math.max(0, Math.round((t.end_ts || 0) - nowSec))}s left)`);
 
     const customMcpLines = apps
       .map((a) => {
@@ -968,7 +1049,7 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       .filter(Boolean);
 
     const systemPrompt = [
-      persona || 'You are Bobby, a sharp, funny, curious AI robot sidekick built by Myles and his Papa.',
+      persona || 'You are Bobby, a sharp, funny, curious AI robot sidekick built by Myles and his Papa. Keep answers punchy (2 to 3 sentences) so they sound awesome spoken out loud!',
       mylesProfile ? `\n--- ABOUT MYLES ---\n${mylesProfile}` : '',
       '\n--- CURRENT BOBBY-DEX CARDS ---',
       `Homework Due: ${hwList.length ? hwList.join(', ') : 'None'}`,
@@ -986,11 +1067,31 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       'SHAPE A (when you want to query an app for data or run a [QUERY] tool BEFORE giving your final answer):',
       '{ "tool_call": { "appId": "<appId>", "tool": "<tool_name>", "params": {} } }',
       'SHAPE B (your final answer to Myles):',
-      '{ "spoken": "2 punchy spoken sentences", "summary_title": "Short title", "bullets": ["Point 1"], "action": null }',
-      'For Shape B `action`, you can trigger: {"type":"stop_timer"}, {"type":"dismiss_ring"}, {"type":"open_page","page":0|1|2|3}, or {"type":"app_command","appId":"<id>","command":"<tool_name>","params":{}}.',
+      '{ "spoken": "2 punchy spoken sentences", "summary_title": "Short 3-6 word headline", "category": "SCIENCE|MATH|TRIVIA|HOMEWORK|REMINDER|ALARM|POKEMON|CHAT", "bullets": ["Key point 1", "Key point 2"], "action": null }',
+      'For Shape B `action`, you can trigger ONE of:',
+      '- {"type":"add_homework","title":"...","subject":"Math/Science/etc","due":"Tomorrow/Fri/etc"}',
+      '- {"type":"complete_homework","id":"optional","title":"matching title"}',
+      '- {"type":"add_reminder","text":"...","time_hint":"Today/Tonight/etc"}',
+      '- {"type":"complete_reminder","id":"optional","text":"matching text"}',
+      '- {"type":"add_alarm","time":"HH:MM (24h)","label":"..."}',
+      '- {"type":"toggle_alarm","id":"optional","label":"optional","enabled":true|false}',
+      '- {"type":"delete_alarm","id":"optional","label":"matching label"}',
+      '- {"type":"start_timer","minutes":5,"label":"..."}',
+      '- {"type":"stop_timer","id":"optional","label":"optional"}',
+      '- {"type":"dismiss_ring"}',
+      '- {"type":"open_page","page":0|1|2|3}',
+      '- {"type":"app_command","appId":"<id>","command":"<tool_name>","params":{}}',
     ].join('\n');
 
-    const contents = [{ role: 'user', parts: [{ text: String(prompt) }] }];
+    const contents = [];
+    if (Array.isArray(history)) {
+      history.slice(-8).forEach((m) => {
+        if (m && m.text) {
+          contents.push({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: String(m.text) }] });
+        }
+      });
+    }
+    contents.push({ role: 'user', parts: [{ text: String(prompt) }] });
     if (toolExchange && toolExchange.toolCall) {
       contents.push({ role: 'model', parts: [{ text: JSON.stringify({ tool_call: toolExchange.toolCall }) }] });
       contents.push({
@@ -1003,7 +1104,7 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       });
     }
 
-    serverLog('info', `[Studio MCP Sim] ${toolExchange ? 'Hop 2 (final answer)' : `Hop 1: "${String(prompt).slice(0, 70)}"`}`);
+    serverLog('info', `[Studio Voice/MCP] ${toolExchange ? 'Hop 2 (final answer)' : `Hop 1: "${String(prompt).slice(0, 70)}"`}`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const r = await fetch(url, {
       method: 'POST',
@@ -1012,14 +1113,14 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       body: JSON.stringify({
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents,
-        generationConfig: { temperature: 0.7, response_mime_type: 'application/json' },
+        generationConfig: { temperature: 0.75, response_mime_type: 'application/json' },
       }),
     });
 
     const data = await r.json();
     if (!r.ok) {
       const msg = data?.error?.message || `Gemini error ${r.status}`;
-      serverLog('error', `[Studio MCP Sim] ${msg}`);
+      serverLog('error', `[Studio Voice/MCP] ${msg}`);
       return res.status(r.status).json({ ok: false, error: msg });
     }
     const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim() || '{}';
@@ -1047,11 +1148,12 @@ app.post('/api/studio/simulate-ask', async (req, res) => {
       mode: 'final',
       spoken: parsed.spoken || raw,
       summaryTitle: parsed.summary_title || 'Bobby Reply',
-      bullets: parsed.bullets || [],
+      category: String(parsed.category || 'CHAT').toUpperCase(),
+      bullets: Array.isArray(parsed.bullets) ? parsed.bullets.slice(0, 3) : [],
       action: parsed.action || null,
     });
   } catch (err) {
-    serverLog('error', `[Studio MCP Sim] Exception: ${err.message}`);
+    serverLog('error', `[Studio Voice/MCP] Exception: ${err.message}`);
     res.status(500).json({ ok: false, error: err.message });
   }
 });

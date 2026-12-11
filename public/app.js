@@ -487,6 +487,8 @@
         setStudioHudPageActive(targetHudPage);
         sendStudioHudCmd({ type: 'gotoPage', page: targetHudPage });
       }, 80);
+    } else if (studioWakeEnabled) {
+      pauseStudioWakeWordTemporarily();
     }
   }
 
@@ -511,6 +513,7 @@
       stopNarration();
       stopStoryAnimation();
       toggleSshPopover(false);
+      if (studioVoiceBusy) cancelStudioVoicePipeline();
       return;
     }
 
@@ -1725,6 +1728,7 @@
 
   $('collapseStudioChatBtn')?.addEventListener('click', () => setStudioChatCollapsed(true));
   $('expandStudioChatBtn')?.addEventListener('click', () => {
+    if (inspectedAppId) closeStudioCodeInspector();
     setStudioChatCollapsed(false);
     setTimeout(() => $('studioPromptInput')?.focus(), 80);
   });
@@ -1848,13 +1852,43 @@
     return studioApps.find((a) => a.id === inspectedAppId) || BUILTIN_MCP_APPS.find((a) => a.id === inspectedAppId) || null;
   }
 
+  function prettyFormatMarkup(code, lang) {
+    const str = String(code || '').trim();
+    if (!str || str.includes('\n')) return str;
+    if (lang === 'html' && str.length > 70) {
+      const tokens = str.replace(/>\s*</g, '>\n<').split('\n');
+      let depth = 0;
+      const voids = /^<(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b/i;
+      return tokens
+        .map((tok) => {
+          const line = tok.trim();
+          if (/^<\//.test(line)) depth = Math.max(0, depth - 1);
+          const pad = '  '.repeat(depth);
+          if (/^<[^/!]/.test(line) && !/\/>$/.test(line) && !voids.test(line) && !/<\/[^>]+>$/.test(line)) {
+            depth++;
+          }
+          return pad + line;
+        })
+        .join('\n');
+    }
+    if (lang === 'css' && str.length > 70) {
+      return str
+        .replace(/\{\s*/g, ' {\n  ')
+        .replace(/;\s*(?!\})/g, ';\n  ')
+        .replace(/;\s*\}/g, ';\n}\n')
+        .replace(/\}\s*(?=[^\s}])/g, '}\n\n')
+        .trim();
+    }
+    return str;
+  }
+
   function getInspectedAppCode(app, tab) {
     if (!app) return '';
     if (app.builtIn) {
       return JSON.stringify({ id: app.id, title: app.title, target: app.target, tools: app.tools }, null, 2);
     }
-    if (tab === 'html') return app.html || '<!-- No HTML -->';
-    if (tab === 'css') return app.css || '/* No custom CSS */';
+    if (tab === 'html') return prettyFormatMarkup(app.html || '<!-- No HTML -->', 'html');
+    if (tab === 'css') return prettyFormatMarkup(app.css || '/* No custom CSS */', 'css');
     if (tab === 'js') return app.js || '// No custom JavaScript';
     return JSON.stringify(
       {
@@ -2314,6 +2348,550 @@
         pendingToolResolvers.delete(e.data.requestId);
         pending.resolve(e.data.error ? { ok: false, error: e.data.error } : { ok: true, result: e.data.result });
       }
+    }
+    if (e.data.type === 'bobbyStudioVoiceTrigger') {
+      startStudioVoiceCapture();
+    }
+    if (e.data.type === 'bobbyStudioVoiceCancel') {
+      cancelStudioVoicePipeline();
+    }
+    if (e.data.type === 'bobbyStudioResetHistory') {
+      studioVoiceHistory = [];
+      studioVoiceEntryNum = 1;
+      appendLog('[Studio Voice] Cleared Bobby conversation memory.', 'status');
+    }
+    if (e.data.type === 'bobbyStudioMuteChanged') {
+      if (e.data.muted && studioWakeEnabled) stopStudioWakeWord();
+    }
+  });
+
+  // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + WIT.AI + GEMINI MINI-MCP + ELEVENLABS!) =====
+  let studioVoiceBusy = false;
+  let studioVoiceHistory = [];
+  let studioVoiceEntryNum = 1;
+  let studioVoiceCancelFn = null;
+  let studioSpeakAudio = null;
+  let studioSpeakEqRaf = null;
+  let studioWakeEnabled = false;
+  let studioWakeRec = null;
+  let studioWakeRestartTimer = null;
+
+  function playStudioWakeChime(ascending = true) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const notes = ascending ? [523.25, 783.99] : [783.99, 523.25];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.11;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.18, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.18);
+      });
+    } catch (_) {}
+  }
+
+  function encodeFloat32ToWav16kBase64(chunks, srcRate) {
+    let totalLen = 0;
+    chunks.forEach((c) => { totalLen += c.length; });
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    chunks.forEach((c) => { merged.set(c, offset); offset += c.length; });
+
+    // Downsample linearly to 16,000 Hz mono Int16 (matches Pi's Wit.ai WAV format)
+    const dstRate = 16000;
+    const ratio = srcRate / dstRate;
+    const dstLen = Math.max(1, Math.floor(merged.length / ratio));
+    const pcm = new Int16Array(dstLen);
+    for (let i = 0; i < dstLen; i++) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const s0 = merged[idx] || 0;
+      const s1 = merged[Math.min(merged.length - 1, idx + 1)] || s0;
+      const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
+      pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    }
+
+    const wavBuf = new ArrayBuffer(44 + pcm.length * 2);
+    const view = new DataView(wavBuf);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + pcm.length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, dstRate, true);
+    view.setUint32(28, dstRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
+
+    const bytes = new Uint8Array(wavBuf);
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + step));
+    }
+    return btoa(bin);
+  }
+
+  function recordLaptopMicWav() {
+    return new Promise(async (resolve, reject) => {
+      let stream = null;
+      let ctx = null;
+      let proc = null;
+      let source = null;
+      let finished = false;
+      const chunks = [];
+      let speechStarted = false;
+      let silentMs = 0;
+      const startedAt = Date.now();
+      let maxTimer = null;
+
+      function cleanup() {
+        clearTimeout(maxTimer);
+        studioVoiceCancelFn = null;
+        try { proc?.disconnect(); } catch (_) {}
+        try { source?.disconnect(); } catch (_) {}
+        try { stream?.getTracks().forEach((t) => t.stop()); } catch (_) {}
+        try { ctx?.close(); } catch (_) {}
+        sendStudioHudCmd({ type: 'studioAudioLevel', level: 0 });
+      }
+
+      function finish(cancelled = false) {
+        if (finished) return;
+        finished = true;
+        const rate = ctx?.sampleRate || 48000;
+        cleanup();
+        if (cancelled) return resolve({ cancelled: true });
+        if (!chunks.length) return resolve({ wavBase64: '' });
+        resolve({ wavBase64: encodeFloat32ToWav16kBase64(chunks, rate) });
+      }
+
+      studioVoiceCancelFn = () => finish(true);
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        ctx = new AudioCtx();
+        source = ctx.createMediaStreamSource(stream);
+        proc = ctx.createScriptProcessor(4096, 1, 1);
+
+        proc.onaudioprocess = (ev) => {
+          if (finished) return;
+          const input = ev.inputBuffer.getChannelData(0);
+          chunks.push(new Float32Array(input));
+
+          let sumSq = 0;
+          for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+          const rms = Math.sqrt(sumSq / input.length);
+          const normLevel = Math.min(1, rms * 9.5);
+          sendStudioHudCmd({ type: 'studioAudioLevel', level: normLevel });
+
+          const chunkMs = (input.length / ctx.sampleRate) * 1000;
+          const elapsed = Date.now() - startedAt;
+          if (rms > 0.018) {
+            speechStarted = true;
+            silentMs = 0;
+          } else if (speechStarted) {
+            silentMs += chunkMs;
+            if (silentMs >= 1300) finish(false);
+          } else if (elapsed > 5000) {
+            finish(false);
+          }
+        };
+
+        source.connect(proc);
+        proc.connect(ctx.destination);
+        maxTimer = setTimeout(() => finish(false), 9500);
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    });
+  }
+
+  function transcribeBrowserFallback() {
+    return new Promise((resolve) => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return resolve('');
+      const rec = new SR();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      let done = false;
+      const finish = (txt) => {
+        if (done) return;
+        done = true;
+        studioVoiceCancelFn = null;
+        try { rec.stop(); } catch (_) {}
+        resolve(txt);
+      };
+      studioVoiceCancelFn = () => finish('');
+      rec.onresult = (ev) => finish(ev.results?.[0]?.[0]?.transcript || '');
+      rec.onerror = () => finish('');
+      rec.onend = () => finish('');
+      try { rec.start(); } catch (_) { finish(''); }
+    });
+  }
+
+  async function speakStudioBobbyVoice(spokenText) {
+    const elevenKey = $('elevenKey')?.value.trim() || '';
+    const voiceId = $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
+
+    if (studioSpeakAudio) {
+      try { studioSpeakAudio.pause(); } catch (_) {}
+      studioSpeakAudio = null;
+    }
+    if (studioSpeakEqRaf) cancelAnimationFrame(studioSpeakEqRaf);
+
+    if (elevenKey) {
+      try {
+        const res = await fetch('/api/elevenlabs/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elevenKey, elevenVoiceId: voiceId, text: spokenText }),
+        });
+        if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        studioSpeakAudio = audio;
+
+        await new Promise((resolve) => {
+          let animTick = 0;
+          const pulse = () => {
+            if (!studioSpeakAudio || audio.paused || audio.ended) return;
+            animTick += 0.22;
+            sendStudioHudCmd({ type: 'studioAudioLevel', level: 0.45 + Math.abs(Math.sin(animTick)) * 0.45 });
+            studioSpeakEqRaf = requestAnimationFrame(pulse);
+          };
+          studioVoiceCancelFn = () => {
+            try { audio.pause(); } catch (_) {}
+            URL.revokeObjectURL(url);
+            resolve();
+          };
+          audio.onplay = () => { studioSpeakEqRaf = requestAnimationFrame(pulse); };
+          audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+          audio.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+          audio.play().catch(() => resolve());
+        });
+        studioSpeakAudio = null;
+        sendStudioHudCmd({ type: 'studioAudioLevel', level: 0 });
+        return;
+      } catch (err) {
+        appendLog(`[Studio Voice] ElevenLabs fallback: ${err.message}`, 'stderr');
+      }
+    }
+
+    // Fallback to browser SpeechSynthesis if no ElevenLabs key is set
+    if ('speechSynthesis' in window) {
+      await new Promise((resolve) => {
+        const u = new SpeechSynthesisUtterance(spokenText);
+        u.onend = resolve;
+        u.onerror = resolve;
+        studioVoiceCancelFn = () => { window.speechSynthesis.cancel(); resolve(); };
+        window.speechSynthesis.speak(u);
+      });
+    }
+  }
+
+  async function runStudioBobbyPipeline(userPrompt, { speak = true } = {}) {
+    const cleanPrompt = String(userPrompt || '').trim();
+    if (!cleanPrompt) return;
+
+    sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: `"${cleanPrompt}" — scanning neural database...` });
+    const traceLines = [`🗣️ Myles: "${cleanPrompt}"`];
+    lastSimTrace = `${traceLines[0]}\n⏳ Thinking...`;
+    if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
+
+    try {
+      const snap = await requestHudSnapshot();
+      const basePayload = {
+        prompt: cleanPrompt,
+        geminiKey: $('geminiKey').value.trim(),
+        geminiModel: getGeminiModel(),
+        persona: $('persona').value.trim(),
+        mylesProfile: buildMylesProfilePrompt(),
+        builtInCards: snap.cards,
+        appStates: snap.appStates,
+        history: studioVoiceHistory,
+      };
+
+      const r1 = await fetch('/api/studio/simulate-ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(basePayload),
+      });
+      let d = await r1.json();
+      if (!r1.ok || !d.ok) throw new Error(d.error || `HTTP ${r1.status}`);
+
+      if (d.mode === 'tool_call' && d.toolCall) {
+        traceLines.push(`🔌 Tool Call: ${d.toolCall.appId}.${d.toolCall.tool}(${JSON.stringify(d.toolCall.params || {})})`);
+        sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: `Asking ${d.toolCall.appId} → ${d.toolCall.tool}()...` });
+        const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {});
+        traceLines.push(`📦 App Returned: ${JSON.stringify(toolRes.ok ? toolRes.result : { error: toolRes.error })}`);
+        const r2 = await fetch('/api/studio/simulate-ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...basePayload, toolExchange: { toolCall: d.toolCall, result: toolRes } }),
+        });
+        d = await r2.json();
+        if (!r2.ok || !d.ok) throw new Error(d.error || `HTTP ${r2.status}`);
+      }
+
+      if (d.action) {
+        traceLines.push(`⚡ Action Fired: ${JSON.stringify(d.action)}`);
+        if (d.action.type === 'app_command') {
+          await invokeHudToolLive(d.action.appId, d.action.command, d.action.params || {});
+        } else {
+          sendStudioHudCmd({ type: 'uiCommand', data: d.action });
+        }
+      }
+
+      const spoken = d.spoken || 'Done!';
+      studioVoiceHistory.push({ role: 'user', text: cleanPrompt }, { role: 'model', text: spoken });
+      if (studioVoiceHistory.length > 12) studioVoiceHistory = studioVoiceHistory.slice(-12);
+
+      const entry = {
+        entry_num: studioVoiceEntryNum++,
+        prompt: cleanPrompt,
+        spoken,
+        summary_title: d.summaryTitle || 'Bobby Response',
+        category: d.category || 'CHAT',
+        bullets: d.bullets || [],
+        action: d.action || null,
+        timestamp: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      };
+
+      traceLines.push(`🤖 Bobby: "${spoken}"`);
+      lastSimTrace = traceLines.join('\n');
+      appendLog(`[Studio Voice] ${traceLines.join(' | ')}`, 'done-ok');
+      if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
+
+      sendStudioHudCmd({ type: 'studioResponse', entry });
+      sendStudioHudCmd({ type: 'studioState', state: 'SPEAKING', subtitle: spoken });
+
+      if (speak) {
+        await speakStudioBobbyVoice(spoken);
+      }
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+    } catch (err) {
+      lastSimTrace = `❌ ${err.message}`;
+      appendLog(`[Studio Voice] ❌ ${err.message}`, 'done-err');
+      openConsole();
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
+    }
+  }
+
+  function cancelStudioVoicePipeline() {
+    if (studioVoiceCancelFn) studioVoiceCancelFn();
+    if (studioSpeakAudio) {
+      try { studioSpeakAudio.pause(); } catch (_) {}
+      studioSpeakAudio = null;
+    }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    studioVoiceBusy = false;
+    sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+    updateStudioWakeBtnUi();
+    if (studioWakeEnabled) scheduleStudioWakeRestart(350);
+  }
+
+  async function startStudioVoiceCapture(prefilledCommand = '') {
+    if (studioVoiceBusy) return;
+    studioVoiceBusy = true;
+    pauseStudioWakeWordTemporarily();
+    updateStudioWakeBtnUi();
+
+    try {
+      stopNarration();
+      playStudioWakeChime(true);
+
+      let transcript = String(prefilledCommand || '').trim();
+      if (!transcript) {
+        const witToken = $('witToken')?.value.trim() || '';
+        sendStudioHudCmd({
+          type: 'studioState',
+          state: 'LISTENING',
+          subtitle: witToken ? 'Listening via laptop mic (Wit.ai)...' : 'Listening via laptop mic...',
+        });
+
+        if (witToken) {
+          const rec = await recordLaptopMicWav();
+          if (rec.cancelled) return;
+          if (!rec.wavBase64) throw new Error('No microphone audio captured.');
+          sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Wit.ai...' });
+          const sttRes = await fetch('/api/studio/voice-stt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ witToken, wavBase64: rec.wavBase64 }),
+          });
+          const sttData = await sttRes.json();
+          if (!sttRes.ok || !sttData.ok) throw new Error(sttData.error || `STT HTTP ${sttRes.status}`);
+          transcript = (sttData.text || '').trim();
+        } else {
+          appendLog('[Studio Voice] No Wit.ai token on Slide 8—using browser SpeechRecognition fallback.', 'stderr');
+          transcript = (await transcribeBrowserFallback()).trim();
+        }
+      }
+
+      if (!transcript) {
+        appendLog('[Studio Voice] Heard silence—returning to standby.', 'status');
+        sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+        return;
+      }
+
+      await runStudioBobbyPipeline(transcript, { speak: true });
+    } catch (err) {
+      appendLog(`[Studio Voice] ❌ ${err.message}`, 'done-err');
+      openConsole();
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+    } finally {
+      studioVoiceBusy = false;
+      studioVoiceCancelFn = null;
+      updateStudioWakeBtnUi();
+      if (studioWakeEnabled && currentSlide === 15) scheduleStudioWakeRestart(350);
+    }
+  }
+
+  function updateStudioWakeBtnUi() {
+    const btn = $('studioWakeBtn');
+    if (!btn) return;
+    btn.classList.toggle('active', studioWakeEnabled && !studioVoiceBusy);
+    btn.classList.toggle('listening', studioVoiceBusy);
+    if (studioVoiceBusy) {
+      btn.textContent = '🎙️ Listening...';
+    } else if (studioWakeEnabled) {
+      btn.textContent = '👂 Hey Bobby: ON';
+    } else {
+      btn.textContent = '👂 Hey Bobby: OFF';
+    }
+  }
+
+  function pauseStudioWakeWordTemporarily() {
+    clearTimeout(studioWakeRestartTimer);
+    if (studioWakeRec) {
+      try { studioWakeRec.onend = null; studioWakeRec.stop(); } catch (_) {}
+      studioWakeRec = null;
+    }
+  }
+
+  function scheduleStudioWakeRestart(delay = 300) {
+    clearTimeout(studioWakeRestartTimer);
+    studioWakeRestartTimer = setTimeout(() => {
+      if (studioWakeEnabled && !studioVoiceBusy && currentSlide === 15) {
+        launchStudioWakeRecognition();
+      }
+    }, delay);
+  }
+
+  function extractWakeCommand(transcript) {
+    const clean = String(transcript || '').trim();
+    // Match "Hey Bobby" (plus common speech-recognition variants & starter wake word "Hey Jarvis")
+    const m = clean.match(/\b(?:hey|hi|okay|ok|yo|a)\s+(?:bobby|bobbie|bobbi|boby|bob|jarvis)\b[,.:!?]?\s*(.*)$/i);
+    if (!m) return null;
+    return { trailing: (m[1] || '').trim() };
+  }
+
+  function launchStudioWakeRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      appendLog('❌ Hands-free wake word requires Chrome or Safari SpeechRecognition support.', 'done-err');
+      openConsole();
+      studioWakeEnabled = false;
+      updateStudioWakeBtnUi();
+      return;
+    }
+    pauseStudioWakeWordTemporarily();
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    studioWakeRec = rec;
+
+    let wakeDebounce = null;
+    let pendingTrailing = '';
+
+    rec.onresult = (ev) => {
+      if (!studioWakeEnabled || studioVoiceBusy) return;
+      let latest = '';
+      let isFinal = false;
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        latest += ev.results[i][0].transcript + ' ';
+        if (ev.results[i].isFinal) isFinal = true;
+      }
+      const hit = extractWakeCommand(latest);
+      if (!hit) return;
+
+      pendingTrailing = hit.trailing;
+      clearTimeout(wakeDebounce);
+      if (isFinal) {
+        appendLog(`[Studio Wake] Detected "Hey Bobby"${pendingTrailing ? ` + "${pendingTrailing}"` : ''}!`, 'done-ok');
+        startStudioVoiceCapture(pendingTrailing);
+      } else {
+        // Wait 650ms in case Myles is speaking a full inline command like "Hey Bobby, stop the timer"
+        wakeDebounce = setTimeout(() => {
+          if (!studioWakeEnabled || studioVoiceBusy) return;
+          appendLog(`[Studio Wake] Detected "Hey Bobby"${pendingTrailing ? ` + "${pendingTrailing}"` : ''}!`, 'done-ok');
+          startStudioVoiceCapture(pendingTrailing);
+        }, 650);
+      }
+    };
+
+    rec.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        appendLog('❌ Microphone permission denied—allow mic access in your browser to use hands-free "Hey Bobby".', 'done-err');
+        openConsole();
+        stopStudioWakeWord();
+      }
+    };
+
+    rec.onend = () => {
+      studioWakeRec = null;
+      if (studioWakeEnabled && !studioVoiceBusy && currentSlide === 15) {
+        scheduleStudioWakeRestart(250);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (_) {
+      scheduleStudioWakeRestart(600);
+    }
+  }
+
+  function stopStudioWakeWord() {
+    studioWakeEnabled = false;
+    pauseStudioWakeWordTemporarily();
+    updateStudioWakeBtnUi();
+  }
+
+  $('studioWakeBtn')?.addEventListener('click', () => {
+    if (studioVoiceBusy) {
+      cancelStudioVoicePipeline();
+      return;
+    }
+    if (studioWakeEnabled) {
+      stopStudioWakeWord();
+      appendLog('[Studio Wake] Hands-free "Hey Bobby" listening paused.', 'status');
+    } else {
+      studioWakeEnabled = true;
+      updateStudioWakeBtnUi();
+      appendLog('[Studio Wake] Listening hands-free for "Hey Bobby"! Try saying "Hey Bobby, turn on the fart clock" or "Hey Bobby, how much homework do I have?"', 'done-ok');
+      launchStudioWakeRecognition();
     }
   });
 
