@@ -8,21 +8,21 @@
 
 ## ✨ Highlights & Screenshots
 
-### 1. BOBBY-DEX Mini App Studio & Mini-MCP Tools (Slide 15)
-Build new standalone cards or attach custom upgrades directly onto built-in cards (like the Home Clock!) just by chatting with Gemini—complete with a collapsible chat drawer, maximized live 1024×600 preview, syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, a live **"Ask Bobby" simulator**, one-click **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
+### 1. BOBBY-DEX Mini App Studio, Hands-Free Voice Simulator & Mini-MCP Tools (Slide 15)
+Build new standalone cards or attach custom upgrades directly onto built-in cards (like the Home Clock!) just by chatting with Gemini—complete with a **draggable, resizable, collapsible right side panel**, **full-screen BOBBY-DEX mode (`⛶` / `Esc`)**, **true-to-life hands-free `"Hey Bobby"` voice simulation** (real laptop mic → Wit.ai STT → 2-hop Gemini Mini-MCP → ElevenLabs TTS), a **live AI Pipeline Latency X-Ray meter**, full-height syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, **persistent Long-Term Memory** with **one-click Factory Reset**, **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
 
 ![BOBBY-DEX Custom Card & Mini App Studio](docs/screenshots/slide-15-mini-app-studio.png)
 
-### 2. 90-Minute Interactive Build Deck & Narrated Opening Story (Slides 1–14)
-Every slide fits comfortably on a laptop screen with zero vertical scrolling, optional ElevenLabs word-by-word karaoke narration, keyboard stepping (`←`/`→` card-by-card, `Space` replay, `Esc` stop), URL address-bar route persistence, and a dedicated **★ Papa Prep** Raspberry Pi OS checklist.
+### 2. 90-Minute Interactive Build Deck, Narrated Opening Story & Launch Certificate (Slides 0–14)
+Every slide fits comfortably on a laptop screen with zero vertical scrolling, optional ElevenLabs word-by-word karaoke narration (with **1-click Pre-Warm All Narrations** in `★ Papa Prep`), keyboard stepping (`←`/`→` card-by-card, `Space` replay, `Esc` stop), URL address-bar route persistence, **1-click Pi Auto-Start on Boot**, and a confetti-popping **Official Poké-Tech Hardware Certificate** when Bobby launches on the Pi!
 
 | Opening Animated Story (Slide 1) | Interactive Raspberry Pi 4 Hardware Map (Slide 3) |
 | :---: | :---: |
 | ![Opening Cartoon of Myles, Pikachu, and Bobby](docs/screenshots/slide-01-opening-cartoon.png) | ![Interactive Raspberry Pi 4 Model B Wiring Map](docs/screenshots/slide-03-hardware-map.png) |
 
-| Myles's Personal Profile & System Prompt Builder (Slide 14) |
-| :---: |
-| ![Myles Personal Profile Builder](docs/screenshots/slide-14-myles-profile.png) |
+| Myles's Personal Profile Builder (Slide 14) | Official Builder Certificate Celebration (Slide 12) |
+| :---: | :---: |
+| ![Myles Personal Profile Builder](docs/screenshots/slide-14-myles-profile.png) | ![Official Poké-Tech Hardware Certificate for Myles & Papa](docs/screenshots/builder-certificate.png) |
 
 ---
 
@@ -30,18 +30,20 @@ Every slide fits comfortably on a laptop screen with zero vertical scrolling, op
 
 ### Laptop Mission Control (`http://localhost:4321`)
 - **15-Slide Interactive Presentation + Pre-Flight Papa Prep (`Slide 0`)**: Teaches hardware wiring, wake-word neural networks, speech-to-text, LLM reasoning, `.env` security, voice synthesis, and app building.
-- **ElevenLabs Slide Narrator with Karaoke Word Highlighting**: Requests `/with-timestamps` audio from ElevenLabs, caches results locally in `.tts-cache/`, and highlights each word in real time as it is spoken.
-- **One-Click SSH/SFTP Pi Deployer**: Streams live `apt`, `venv`, `pip`, file sync, hardware audio tests, and Chromium `--kiosk` launch straight to the Pi over Wi-Fi.
+- **ElevenLabs Slide Narrator with Karaoke Word Highlighting + 1-Click Pre-Warm**: Requests `/with-timestamps` audio from ElevenLabs, caches results locally in `.tts-cache/`, highlights each word live as spoken, and includes a **1-click `⚡ Pre-Warm All Narrations`** button in `★ Papa Prep` so every slide plays instantaneously with zero delay.
+- **One-Click SSH/SFTP Pi Deployer + Auto-Start on Boot**: Streams live `apt`, `venv`, `pip`, file sync, hardware audio tests, Chromium `--kiosk` launch, and **`🔌 Auto-Start on Boot`** (`~/bobby/start_bobby.sh` + `~/.config/autostart/bobby-dex.desktop`) so Bobby boots automatically whenever plugged in.
+- **Official Builder Certificate Celebration (Slide 12)**: Pops an animated Pokédex-style **Myles & Papa Poké-Tech Hardware Certificate** with victory fanfare and falling canvas confetti when Bobby goes live on the Pi.
 - **Live Server & Pi Logs Drawer (`⌘ Logs`)**: Streams both SSH output and Mission Control Node.js server logs/errors live via SSE while writing timestamped logs to `logs/mission-control.log`.
 - **URL State Persistence**: Current slide and Slide 15 BOBBY-DEX tab stay synced in the address bar (`/?slide=15-mini-app-studio&tab=home`), surviving browser reloads and Back/Forward navigation.
 - **Personal System Prompt Builder (Slide 14)**: Lets Myles customize his likes, dislikes, favorite joke styles, and rules—automatically attached to Bobby's brain on the Pi and in the Mini App Studio.
-- **BOBBY-DEX Mini App Studio (Slide 15)**:
-  - Persistent local chat sessions (`studio-data/sessions.json`) with create/switch/delete support.
-  - Clean chat streaming (hides raw code behind an animated building status pill while Gemini writes code).
-  - Auto-switches BOBBY-DEX to the target page, scrolls to the first touched card, and highlights all created/modified cards with a pulsing neon glow.
-  - Click any card header (`</> Code`) or chip to inspect syntax-highlighted `HTML`, `CSS`, `JS`, and `JSON` above the chat window.
-  - **`🔌 Tools` Mini-MCP Configurator**: Inspect live reported card state, toggle/edit/add/delete `QUERY` and `ACTION` tool bindings, run tools live against the preview, and simulate full two-way *"Hey Bobby..."* queries.
-  - Conditional **`⬆️ Push to Git`** button appears only when `pi/hud/custom_apps.json` has uncommitted changes or unpushed commits, and safely stages/commits only custom app changes.
+- **BOBBY-DEX Mini App Studio & True-to-Life Simulator (Slide 15)**:
+  - **Hands-Free `"Hey Bobby"` Voice Simulator**: Toggle **`👂 Hey Bobby: ON`** (or tap **`Ask Bobby`** inside the preview) to run the real end-to-end voice pipeline on your laptop—live mic capture with 20-bar equalizer → 16 kHz WAV → real Wit.ai STT → real 2-hop Gemini Mini-MCP → real ElevenLabs voice output!
+  - **Live AI Pipeline Latency X-Ray Meter**: Displays real millisecond timings for every turn (`🗣️ Wit.ai → 🧠 Gemini → 🔌 Tool → 🔊 ElevenLabs • ⚡ Total`) right underneath the preview.
+  - **1-to-1 Persistent Simulator Memory & Factory Reset**: Simulated Homework, Reminders, Alarms, Timers, **Long-Term Memories** (`remember_fact` / `forget_fact`), and recent voice turns persist across refreshes in `localStorage`, with a 1-click **`🧹 Factory Reset Simulator`** button in both BOBBY-DEX Settings (`☰`) and `🔌 Tools` (keeps API keys, Myles's Profile, and custom app code safe).
+  - **Resizable Full-Height Sidebar & Full-Screen Mode**: Drag the vertical resize handle to size the right panel (saved in `localStorage` and preserved identically across Chat, Code, and `🔌 Tools`), collapse via **`»`**, or click **`⛶`** to run BOBBY-DEX in full-browser fullscreen mode (`Esc` to exit).
+  - **Clean Chat Streaming & Persistent Local Sessions**: Sessions persist in `studio-data/sessions.json`; raw JSON code stays hidden behind an animated building status pill while Gemini writes code, then auto-switches BOBBY-DEX to the target page and pulses every created/modified card.
+  - **Full-Height Code & `🔌 Tools` Mini-MCP Configurator**: Click any card (`</> Code`) or chip for pretty-formatted, syntax-highlighted `HTML` / `CSS` / `JS` / `JSON`, or open **`🔌 Tools`** to inspect live reported card context (`api.reportState`), browse **`🧠 Bobby's Memory`**, toggle/edit/add/delete `QUERY` and `ACTION` tool bindings, run tools live, and trace *"Hey Bobby..."* queries.
+  - **Conditional `⬆️ Push to Git`**: Appears only when `pi/hud/custom_apps.json` has uncommitted changes or unpushed commits, and safely stages/commits only custom app changes.
 
 ### BOBBY-DEX OS on Raspberry Pi 4 (`http://<pi-ip>:8080`)
 - **Calm, Glanceable 7-Inch (1024×600) Touchscreen UX** (inspired by Apple StandBy, Nest Hub, and Rotom-Dex—see [`docs/smart-display-ux-research.md`](docs/smart-display-ux-research.md)):
@@ -146,8 +148,8 @@ Every custom app or built-in card mod stored in [`pi/hud/custom_apps.json`](pi/h
 - `api.onCleanup(fn)` — Optional teardown hook called before reloading/removing a mod.
 
 ### Built-In Voice Actions & Query Tools
-- **Queries (`builtin-*`)**: `query_homework`, `query_reminders`, `query_timers`, `query_alarms`, `get_current_time`.
-- **Actions**: `add_homework`, `complete_homework`, `add_reminder`, `complete_reminder`, `add_alarm`, `toggle_alarm`, `delete_alarm`, `start_timer`, `stop_timer` (also silences ringing alerts), `dismiss_ring`, `open_page` (`0–3`), and `app_command`.
+- **Queries (`builtin-*`)**: `query_homework`, `query_reminders`, `query_timers`, `query_alarms`, `get_current_time`, `query_memories`.
+- **Actions**: `add_homework`, `complete_homework`, `add_reminder`, `complete_reminder`, `remember_fact`, `forget_fact`, `add_alarm`, `toggle_alarm`, `delete_alarm`, `start_timer`, `stop_timer` (also silences ringing alerts), `dismiss_ring`, `open_page` (`0–3`), and `app_command`.
 
 ---
 
@@ -189,7 +191,7 @@ Enter your keys inside Slide 8 in your browser (stored locally in `localStorage`
 | :--- | :--- |
 | `→` / `←` | Step to next / previous card (and narrate it) or slide |
 | `Space` | Replay narration from the beginning of the selected card |
-| `Esc` | Stop narration / story animation / close SSH popover |
+| `Esc` | Exit Full-Screen BOBBY-DEX / close Builder Certificate / stop narration or voice capture / close SSH popover |
 
 ---
 
