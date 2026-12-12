@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 from google.genai import types as genai_types
 
+from bobby_activity import Activity
 from bobby_engine import AppToolBroker, BobbyAssistant, CardStore
 
 HOST = "0.0.0.0"
@@ -96,6 +97,7 @@ class BobbyAppRuntime:
         self.history = []
         self._last_level_push = 0.0
 
+        self.activity = Activity()
         self.cards = CardStore(on_change=self._on_cards)
         self.broker = AppToolBroker()
         self.assistant = BobbyAssistant(
@@ -106,13 +108,28 @@ class BobbyAppRuntime:
             on_ui_command=self._on_ui_command,
             tool_broker=self.broker,
         )
+        self.assistant.record = self.log
+        self.log("boot")
         self.worker = threading.Thread(target=self.assistant.run_loop, daemon=True)
         self.worker.start()
 
+    def log(self, event, **fields):
+        if not self.assistant.qa_mode:
+            return self.activity.write(event, **fields)
+        return True
+
     def _on_ui_command(self, cmd: dict):
+        params = cmd.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
+        self.log("action", action=cmd.get("type"), tool=cmd.get("tool") or cmd.get("command"),
+                 app=cmd.get("appId"), request=cmd.get("requestId"), position=params.get("position"),
+                 subject=params.get("name") if cmd.get("appId") == "app-5e873b54" else None)
         self.bus.publish("ui_command", cmd)
 
     def _on_state(self, state: str, subtitle: str):
+        if self.state != state:
+            self.log("state", state=state)
         self.state = state
         self.subtitle = subtitle
         self.bus.publish("state", {"state": state, "subtitle": subtitle, "muted": self.assistant.muted})
@@ -124,17 +141,21 @@ class BobbyAppRuntime:
             self.bus.publish("level", {"level": round(level, 3)})
 
     def _on_response(self, entry: dict):
+        self.log("reply", text=entry.get("spoken"), kind=entry.get("category"), mode=entry.get("mode"))
         self.latest_response = entry
         self.history.insert(0, entry)
         self.history = self.history[:10]
         self.bus.publish("response", entry)
 
     def _on_cards(self, snapshot: dict):
+        if hasattr(self,"assistant"):
+            self.log("cards", status=", ".join(f"{key} {len(snapshot.get(key, []))}"
+                    for key in ("homework","reminders","alarms","timers")))
         self.bus.publish("cards", snapshot)
 
     def _hud_version(self) -> str:
         parts = []
-        for fn in ("index.html", "hud.css", "hud.js", "custom_apps.json"):
+        for fn in ("index.html", "hud.css", "hud.js", "scanner.js", "pokedex.json", "custom_apps.json"):
             p = os.path.join(HUD_DIR, fn)
             try:
                 st = os.stat(p)
@@ -188,9 +209,42 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
+    def _speaker(self, body=None, *, write=False):
+        # Only the local display can control PipeWire. Ignore cross-origin form posts.
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return self._send_json({"ok": False}, 403)
+        if write and (self.headers.get("Origin") != f"http://localhost:{PORT}"
+                      or self.headers.get_content_type() != "application/json"
+                      or not isinstance(body, dict) or not isinstance(body.get("muted"), bool)):
+            return self._send_json({"ok": False}, 400)
+        env = dict(os.environ, LC_ALL="C")
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+
+        def wpctl(command, *args):
+            return subprocess.run(["wpctl", command, "@DEFAULT_AUDIO_SINK@", *args],
+                                  check=True, capture_output=True, text=True, env=env, timeout=2).stdout
+
+        try:
+            if write:
+                wpctl("set-mute", "1" if body["muted"] else "0")
+            volume = wpctl("get-volume")
+            if write:
+                RUNTIME.log("speaker", status="muted" if "[MUTED]" in volume else "audible")
+            if volume.startswith("Volume:"):
+                RUNTIME.assistant.speaker_muted = "[MUTED]" in volume
+                if RUNTIME.assistant.speaker_muted:
+                    RUNTIME.assistant.interrupt_dialogue("speaker muted")
+                return self._send_json({"ok": True, "muted": "[MUTED]" in volume})
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return self._send_json({"ok": False}, 503)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         req_path = parsed.path
+
+        if req_path == "/api/speaker":
+            return self._speaker()
 
         if req_path == "/api/state":
             return self._send_json(RUNTIME.snapshot())
@@ -477,6 +531,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+            if qs.get("source") == ["pokedex"]:
+                return self._send_json({"ok": True, "query": q, "images": images[:limit]})
+
             # 2) Openverse (SafeSearch mature=false)
             if len(images) < limit:
                 try:
@@ -561,6 +618,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         with open(full_path, "rb") as f:
             data = f.read()
         self.send_response(200)
+        if rel == "noto-emoji.woff2":
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -575,11 +634,34 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
 
+        if req_path == "/api/activity":
+            if (self.client_address[0] not in ("127.0.0.1", "::1")
+                    or self.headers.get("Origin") != f"http://localhost:{PORT}"
+                    or not isinstance(body, dict)):
+                return self._send_json({"ok": False}, 403)
+            event = body.get("event")
+            if event not in ("tap", "change", "submit", "page", "card", "choices", "playback", "view", "alarm"):
+                return self._send_json({"ok": False}, 400)
+            if event in ("tap", "change", "submit", "view") and body.get("control") not in ("cornerBrand","followUpBtn","talkCard"):
+                RUNTIME.assistant.interrupt_dialogue("touch" if event != "view" else "reload")
+            if event == "playback":
+                RUNTIME.assistant.media_active = body.get("status") == "active"
+                if RUNTIME.assistant.media_active and RUNTIME.assistant.turn.depth:
+                    RUNTIME.assistant.interrupt_dialogue("playback")
+            fields = {k: body[k] for k in ("input", "control", "app", "page", "subject", "number", "choices", "status") if k in body}
+            return self._send_json({"ok": RUNTIME.log(event, **fields)})
+
+        if req_path.startswith("/api/cards/") or req_path in ("/api/mute", "/api/reset-chat", "/api/exit",
+                "/api/stop-speaking", "/api/ring-state", "/api/sleep/generate"):
+            RUNTIME.log("request", action=req_path[5:], kind=body.get("kind"), status=body.get("ringing"))
         if req_path == "/api/trigger":
             if RUNTIME.assistant.muted:
-                RUNTIME.assistant.set_muted(False)
+                return self._send_json({"ok": False, "error": "Mic is off"}, 409)
             RUNTIME.assistant.trigger_manual_listen()
             return self._send_json({"ok": True})
+
+        if req_path == "/api/speaker":
+            return self._speaker(body, write=True)
 
         if req_path == "/api/mute":
             target = body.get("muted")
@@ -622,6 +704,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         if req_path == "/api/apps/tool-result":
             req_id = str(body.get("requestId") or "").strip()
             resolved = RUNTIME.broker.resolve_result(req_id, result=body.get("result"), error=body.get("error"))
+            RUNTIME.log("tool_result", request=req_id, status="late" if not resolved else
+                        "error" if body.get("error") else "received")
             return self._send_json({"ok": resolved})
 
         if req_path == "/api/cards/homework":
@@ -764,6 +848,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": str(e)}, 500)
 
         if req_path == "/api/stop-speaking":
+            RUNTIME.assistant.interrupt_dialogue("stop")
             RUNTIME.assistant.stop_speaking()
             return self._send_json({"ok": True})
 
@@ -772,6 +857,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             if not txt:
                 return self._send_json({"ok": False, "error": "Empty text"}, 400)
             quiet_ui = bool(body.get("quiet_ui", False))
+            RUNTIME.log("narration", text=txt)
             try:
                 completed = RUNTIME.assistant.speak_elevenlabs(txt, quiet_ui=quiet_ui)
                 if not quiet_ui:
@@ -900,6 +986,10 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 RUNTIME.cards.toggle_alarm(item_id)
             return self._send_json({"ok": True})
 
+        if req_path == "/api/cards/forget":
+            removed = RUNTIME.cards.forget_fact(body.get("id"))
+            return self._send_json({"ok": removed})
+
         if req_path == "/api/cards/delete":
             kind = body.get("kind")
             item_id = body.get("id")
@@ -914,6 +1004,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             return self._send_json({"ok": True})
 
         if req_path == "/api/exit":
+            RUNTIME.assistant.interrupt_dialogue("exit")
+            RUNTIME.assistant.set_ringing(False)
             self._send_json({"ok": True})
             def _close_kiosk():
                 time.sleep(0.15)
