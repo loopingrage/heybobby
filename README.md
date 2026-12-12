@@ -10,7 +10,37 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 
 *Try it yourself. Tap the little house with the flag. Each row of the drawing is one byte. How many bytes does the heart need?*
 
-[Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
+[Features](#features-at-a-glance) · [Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
+
+## Features at a glance
+
+### On the seven-inch Bobby Dex
+
+| Feature | What you can do |
+| --- | --- |
+| 🎙️ **Hands-free conversation** | Say “Hey Bobby” or tap the mic. Answer a question, pick “number two” or ask a follow-up without repeating the wake word. A soft cue and a shrinking indicator tell you when Bobby is listening. |
+| 🗣️ **Voice and touch together** | Start by voice and finish with a tap. Browse quietly by touch. Interrupt a spoken reply, mute the speakers or pause microphone listening independently. |
+| 🧭 **Home and quests** | See the next alarm and today's open tasks. Add homework by subject and due date, set timed reminders and check things off as you go. |
+| 🌱 **My moment** | Pick one quest for ten quiet minutes, take a five-minute break or get a single idea for something to do away from the screen. |
+| ⏰ **Alarms and timers** | Choose sounds and snooze limits, link a wake-up to a routine, or just say “Stop” while it rings. Unattended chimes stop after a minute. |
+| ☀️ **Morning routines** | Arrange a few extra minutes in bed, music, news, jokes and personal messages. Test the sequence at high speed, then pause, skip or stop it live. |
+| 🎧 **Music** | Search radio stations, stream YouTube Music or play offline lo-fi. Control playback from the floating player or by voice. |
+| 🌙 **Bedtime stories** | Pick a story or invent one, choose a narrator, mix in rain or spaceship sounds and let the soundscape drift on for up to 30 minutes. |
+| 🔎 **Pokémon scanner** | Look up 1,025 species by name or Pokédex number. Compare stats, switch to shiny artwork, explore evolution families and star favorites. |
+| 🧠 **Teach Bobby** | Choose among illustrated matches when speech gets fuzzy. Save a nickname or sound-alike on the device, try it again and forget it whenever you like. |
+| 🎨 **Pixel postcards** | Find the hidden 8 × 8 drawing board, pass a mystery picture to a friend and see each row turn into binary as you draw. |
+| ⚙️ **Personal settings** | Switch on a low-glare night display, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
+
+### On the laptop in Mission Control
+
+| Feature | What you can do |
+| --- | --- |
+| 🛠️ **Guided build** | Follow a narrated hardware and software walkthrough, test the mic and speakers, upload a custom wake-word model and launch the Pi kiosk over SSH. |
+| 🖥️ **Browser simulator** | Try all six touchscreen pages with sample data before buying hardware. Test layouts, timers and mini apps at the size of the real display. |
+| 🧩 **Mini App Studio** | Describe an idea to Gemini, inspect the proposed changes, install or undo them and push apps to the Pi. Give a card voice tools, saved state and filtered web lookups. |
+| 🧪 **Silent hardware QA** | Send synthesized speech and taps to the real Pi, capture the screen and virtual speaker output, then replay the run alongside Gemini's assessment. |
+| 🔧 **Optional Auto-Heal** | Let the lab propose a fix on a separate Git branch, redeploy it and repeat a failing scenario within a retry limit. Review the patch yourself. |
+| 👪 **Family activity** | Inspect a password-protected daily timeline of commands, replies, taps and outcomes. Compare estimated active time with voice time and trace a surprising answer back to the request. |
 
 ## Run the simulator
 
