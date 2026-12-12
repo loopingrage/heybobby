@@ -262,7 +262,7 @@ async function checkAlarm(browser, port) {
   await family.goto('http://localhost:'+port+'/activity.html');
   await family.fill('#password','example');
   await family.getByText('View day').click();
-  await family.locator('summary').click();
+  await family.locator('#timeline summary').click();
   assert.equal(await family.locator('article span b').count(),0);
   assert.equal(await family.inputValue('#password'),'');
   await family.click('#lock');

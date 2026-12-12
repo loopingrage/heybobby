@@ -28,7 +28,6 @@
     'geminiKey',
     'geminiModel',
     'geminiModelCustom',
-    'witToken',
     'elevenKey',
     'elevenVoiceId',
     'wakeModel',
@@ -44,7 +43,6 @@
     'geminiKey',
     'geminiModel',
     'geminiModelCustom',
-    'witToken',
     'elevenKey',
     'elevenVoiceId',
     'wakeModel',
@@ -112,7 +110,7 @@
           if (el) el.value = vaultVal;
           localStorage.setItem(storageKey, vaultVal);
           restoredCount++;
-        } else if (!vaultVal && localVal && (id === 'geminiKey' || id === 'witToken' || id === 'elevenKey' || localStorage.getItem(storageKey))) {
+        } else if (!vaultVal && localVal && (id === 'geminiKey' || id === 'elevenKey' || localStorage.getItem(storageKey))) {
           // Seed local .env from existing browser localStorage!
           seedPatch[id] = localVal;
         }
@@ -131,7 +129,7 @@
         updateLocalVaultBadge('🔒 Backed up your keys to local .env (gitignored!)', true);
       } else if (restoredCount > 0) {
         updateLocalVaultBadge(`🔒 Restored ${restoredCount} saved key(s) from local .env!`, true);
-      } else if (data?.hasEnvFile && (vault.geminiKey || vault.witToken || vault.elevenKey)) {
+      } else if (data?.hasEnvFile && (vault.geminiKey || vault.elevenKey)) {
         updateLocalVaultBadge('🔒 Keys synced with local .env (gitignored)', true);
       }
     } catch (_) {}
@@ -1067,7 +1065,7 @@
     },
     wifi: {
       title: 'Home Wi-Fi Router — Bridge to Laptop & Cloud AI',
-      body: 'Over home Wi-Fi, our MacBook beams code directly to the Pi using SSH. And when you ask Bobby a question, the Pi sends tiny secure requests over Wi-Fi to Wit.ai, Gemini, and ElevenLabs and gets answers back in under two seconds!',
+      body: 'Over home Wi-Fi, our MacBook beams code directly to the Pi using SSH. And when you ask Bobby a question, the Pi sends tiny secure requests over Wi-Fi to Deepgram, Gemini, and ElevenLabs to get an answer.',
       wires: ['wire-wifi'],
       color: '#a855f7',
     },
@@ -1104,8 +1102,8 @@
       color: '#22d3ee',
     },
     {
-      title: '2. Speech-to-Text Ears (Wit.ai)',
-      body: 'Once triggered, Bobby records your question until you pause for a second, wraps it into a WAV audio clip, and sends it to Wit.ai to turn speech into clean text.',
+      title: '2. Speech-to-Text Ears (Deepgram)',
+      body: 'After the wake word, Bobby streams short audio frames to Deepgram Flux. Only the finished sentence becomes a command.',
       color: '#10b981',
     },
     {
@@ -1293,7 +1291,6 @@
       keys: {
         geminiKey: $('geminiKey').value.trim(),
         geminiModel: getGeminiModel(),
-        witToken: $('witToken').value.trim(),
         elevenKey: $('elevenKey').value.trim(),
         elevenVoiceId: $('elevenVoiceId').value.trim() || 'JBFqnCBsd6RMkjVDRZzb',
         wakeModel: $('wakeModel').value,
@@ -1306,6 +1303,22 @@
       ...extra,
     };
   }
+
+  $('speechProvision').onclick = async () => {
+    const key = $('speechKey').value.trim();
+    const {ssh} = getPayload();
+    const status = $('speechNotice');
+    if (!key || !ssh.host) { status.textContent = 'Enter the key and Pi connection first.'; return; }
+    if (!confirm('Save the Deepgram key on this laptop and '+ssh.host+'?')) return;
+    $('speechKey').value = '';
+    $('speechProvision').disabled = true;
+    try {
+      const r = await fetch('/api/setup/speech', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ssh,key})});
+      status.textContent = r.ok ? 'Key saved. Restart the voice service to use it.' : 'Check the key and Pi connection.';
+    } catch (_) { status.textContent='Could not reach Mission Control.'; }
+    finally { $('speechProvision').disabled = false; }
+  };
 
   async function connectAndScan() {
     openConsole();
@@ -1408,7 +1421,7 @@
         if (step === 'hardware') markSlideDone(6);
         if (step === 'venv') markSlideDone(7);
         if (step === 'code') markSlideDone(currentSlide);
-        if (step === 'test-wit') markSlideDone(9);
+        if (step === 'test-deepgram') markSlideDone(9);
         if (step === 'test-gemini' || step === 'test-tts') markSlideDone(11);
         if (step === 'launch') {
           markSlideDone(12);
@@ -3015,7 +3028,7 @@
     }
   });
 
-  // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + WIT.AI + GEMINI MINI-MCP + ELEVENLABS!) =====
+  // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + DEEPGRAM + GEMINI MINI-MCP + ELEVENLABS!) =====
   const SIM_HISTORY_STORAGE_KEY = 'bobby_sim_voice_history_v1';
   let studioVoiceBusy = false;
   let studioVoiceHistory = (() => {
@@ -3239,7 +3252,7 @@
       parts.push(`<span class="xray-step ${cls}">${icon} ${label}${timeTxt}</span>`);
     };
 
-    if (state.stt) addPill('🗣️', state.stt.label || 'Wit.ai', state.stt.status, state.stt.ms);
+    if (state.stt) addPill('🗣️', state.stt.label || 'Deepgram', state.stt.status, state.stt.ms);
     if (state.gemini) addPill('🧠', 'Gemini', state.gemini.status, state.gemini.ms);
     if (state.tool) addPill('🔌', state.tool.name || 'Tool', state.tool.status, state.tool.ms);
     if (state.tts) addPill('🔊', state.tts.label || 'ElevenLabs', state.tts.status, state.tts.ms);
@@ -3282,7 +3295,7 @@
     let offset = 0;
     chunks.forEach((c) => { merged.set(c, offset); offset += c.length; });
 
-    // Downsample linearly to 16,000 Hz mono Int16 (matches Pi's Wit.ai WAV format)
+    // Downsample linearly to 16,000 Hz mono Int16 (matches the Studio WAV upload format)
     const dstRate = 16000;
     const ratio = srcRate / dstRate;
     const dstLen = Math.max(1, Math.floor(merged.length / ratio));
@@ -3656,7 +3669,7 @@
 
     try {
       stopNarration();
-      // Pause any playing music/radio/story cleanly BEFORE opening the mic so it never bleeds into Wit.ai!
+      // Pause any playing music/radio/story cleanly BEFORE opening the mic so it never bleeds into Deepgram!
       sendStudioHudCmd({ type: 'uiCommand', data: { type: 'voice_capture_pause_media' } });
       shouldResumePausedMedia = true;
       playStudioWakeChime(true);
@@ -3666,36 +3679,24 @@
       if (!transcript) {
         // Wait briefly for the wake chime & speaker buffer to go completely silent before recording the mic
         await new Promise((r) => setTimeout(r, 260));
-        const witToken = $('witToken')?.value.trim() || '';
-        sendStudioHudCmd({
-          type: 'studioState',
-          state: 'LISTENING',
-          subtitle: witToken ? 'Listening via laptop mic (Wit.ai)...' : 'Listening via laptop mic...',
-        });
-        xray.stt = { label: witToken ? 'Wit.ai' : 'Browser STT', status: 'active' };
+        sendStudioHudCmd({ type:'studioState', state:'LISTENING', subtitle:'Listening via laptop mic…' });
+        xray.stt = { label:'Deepgram', status:'active' };
         renderStudioXray(xray);
-
-        if (witToken) {
+        {
           const rec = await recordLaptopMicWav();
           if (rec.cancelled) return;
           if (!rec.wavBase64) throw new Error('No microphone audio captured.');
-          sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Wit.ai...' });
+          sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Deepgram...' });
           const sttStart = performance.now();
           const sttRes = await fetch('/api/studio/voice-stt', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ witToken, wavBase64: rec.wavBase64 }),
+            body: JSON.stringify({ wavBase64: rec.wavBase64 }),
           });
           const sttData = await sttRes.json();
           if (!sttRes.ok || !sttData.ok) throw new Error(sttData.error || `STT HTTP ${sttRes.status}`);
           transcript = (sttData.text || '').trim();
-          xray.stt = { label: 'Wit.ai', status: 'done', ms: performance.now() - sttStart };
-          renderStudioXray(xray);
-        } else {
-          appendLog('[Studio Voice] No Wit.ai token on Slide 8—using browser SpeechRecognition fallback.', 'stderr');
-          const sttStart = performance.now();
-          transcript = (await transcribeBrowserFallback()).trim();
-          xray.stt = { label: 'Browser STT', status: 'done', ms: performance.now() - sttStart };
+          xray.stt = { label: 'Deepgram', status: 'done', ms: performance.now() - sttStart };
           renderStudioXray(xray);
         }
       } else {

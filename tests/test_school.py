@@ -49,7 +49,7 @@ class TestSchool(unittest.TestCase):
         self.assertNotIn("chapter", school.answer("What's due?", NOW))
         school.view(key, NOW)
         self.assertIn("chapter", school.answer("What homework is due Tuesday?", NOW))
-        self.assertIn("over a day old", school.answer("What's due?", NOW.replace(day=14)))
+        self.assertIn("out of date", school.answer("What's due?", NOW.replace(day=14)))
         school.save("agenda.json", school.snapshot([], now=NOW))
         self.assertEqual(school.view(now=NOW)["items"], [])
 

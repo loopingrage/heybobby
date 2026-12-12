@@ -6,7 +6,7 @@ import json
 import os
 import re
 import shutil
-from urllib.parse import quote
+from bobby_local import LocalAnswers
 import subprocess
 import threading
 import time
@@ -19,6 +19,8 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+load_dotenv(os.path.expanduser("~/.config/heybobby/deepgram.env"))
+load_dotenv(os.path.expanduser("~/.config/heybobby/speech.env"))
 load_dotenv(os.path.expanduser("~/bobby/.env"))
 
 TARGET_RATE = 16000
@@ -882,27 +884,8 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
     return completed
 
 
-def parse_wit_response(text: str) -> str:
-    """Parse Wit.ai's concatenated/chunked JSON response and return the final transcript."""
-    decoder = json.JSONDecoder()
-    idx = 0
-    length = len(text)
-    best_text = ""
-    while idx < length:
-        while idx < length and text[idx].isspace():
-            idx += 1
-        if idx >= length:
-            break
-        try:
-            obj, next_idx = decoder.raw_decode(text, idx)
-            idx = next_idx
-            if isinstance(obj, dict) and obj.get("text"):
-                best_text = obj["text"]
-                if obj.get("is_final"):
-                    return best_text
-        except json.JSONDecodeError:
-            idx += 1
-    return best_text
+def speech_provider():
+    return os.getenv("BOBBY_STT_PROVIDER", "deepgram").strip().lower()
 
 
 SCANNER_ID = "app-5e873b54"
@@ -980,6 +963,10 @@ def after_wake(text):
 
 class BobbyAssistant:
     def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None, on_ui_command=None, tool_broker=None):
+        self.local_answers = LocalAnswers()
+        if speech_provider() == "local":
+            from bobby_flux import offline_recognizer
+            offline_recognizer()  # load the acoustic model before accepting microphone input
         self.turn = Turn()
         self.media_active = False
         self.speaker_muted = False
@@ -1032,7 +1019,7 @@ class BobbyAssistant:
             self.speaker_device = None
 
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        self.gemini_client = genai.Client(api_key=api_key) if api_key else None
+        self.gemini_client = genai.Client(api_key=api_key) if api_key and speech_provider() != "local" else None
 
         self.oww = None
         self.model_key = self.wake_name
@@ -1147,25 +1134,6 @@ class BobbyAssistant:
             self._ringing = False
             self._ring_kind = ""
 
-    def _transcribe_wit_silent(self, wav_bytes: bytes) -> str:
-        """Transcribe a short audio burst via Wit.ai without changing the HUD visual state."""
-        token = os.getenv("WIT_AI_TOKEN", "").strip()
-        if not token:
-            return ""
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "audio/wav",
-        }
-        resp = requests.post(
-            "https://api.wit.ai/speech?v=20240304",
-            headers=headers,
-            data=wav_bytes,
-            timeout=10,
-        )
-        if not resp.ok:
-            return ""
-        return parse_wit_response(resp.text).strip()
-
     @staticmethod
     def _match_ringing_quick_stop(text: str, ring_kind: str = ""):
         """Match bare 'STOP' (or 'SNOOZE' for alarms) ONLY while an alarm or timer is ringing."""
@@ -1195,19 +1163,16 @@ class BobbyAssistant:
     def _check_ring_burst_async(self, pcm_chunks: list, ring_kind: str):
         if self._ring_check_inflight or not self._ringing:
             return
+        started = self._ring_started_at
         self._ring_check_inflight = True
         self._ring_last_check_at = time.time()
 
         def worker():
             try:
-                buf = io.BytesIO()
-                with wave.open(buf, "wb") as wf:
-                    wf.setnchannels(1)
-                    wf.setsampwidth(2)
-                    wf.setframerate(TARGET_RATE)
-                    wf.writeframes(b"".join(c.tobytes() for c in pcm_chunks))
-                transcript = self._transcribe_wit_silent(buf.getvalue())
-                if not transcript or not self._ringing:
+                from bobby_flux import recognize_burst
+                transcript = recognize_burst(b"".join(c.astype("<i2").tobytes() for c in pcm_chunks),
+                                             speech_provider())
+                if not transcript or not self._ringing or self.muted or self._ring_started_at != started:
                     return
                 cmd = self._match_ringing_quick_stop(transcript, ring_kind)
                 if cmd and self._ringing:
@@ -1282,17 +1247,11 @@ class BobbyAssistant:
         stream.start()
 
     def _capture_command(self, stream, input_rate, previous):
-        """Stop capture before batch decoding. Return None on silence or interruption."""
-        provider = os.getenv("BOBBY_STT_PROVIDER", "wit").strip().lower()
+        """Capture one streaming command. Return None on silence or interruption."""
+        provider = speech_provider()
         turn = self.turn
         try:
-            if provider == "deepgram":
-                transcript, duration = self._stream_deepgram(stream, input_rate, previous)
-            elif provider == "wit":
-                wav = self._record_from_stream(stream, input_rate, follow=previous)
-                duration = len(wav) // 32
-            else:
-                raise ValueError("Unknown BOBBY_STT_PROVIDER")
+            transcript, duration = self._stream_command(stream, input_rate, previous)
         finally:
             stream.stop()
         if turn.cancel.is_set() or turn is not self.turn or self.muted or not self.running:
@@ -1302,13 +1261,15 @@ class BobbyAssistant:
             self.record("end", reason="silence")
             turn.cancel.set()
             return None
-        if provider == "wit":
-            transcript = self.transcribe_wit(wav) if wav else ""
-        elif transcript:
+        if transcript:
             self.on_state_change("THINKING", "Thinking...")
         if isinstance(stream, BufferedInput):
             transcript = after_wake(transcript)
-        self.record("transcript", text=transcript, duration=duration, source=provider)
+        # Classroom, weather and place queries can include names. Keep timing only.
+        private = re.search(r"\b(homework|assignments?|classwork|school|due|weather|nearby|closest|nearest|hours|near me)\b",
+                            transcript, re.I)
+        self.record("transcript", text="[private]" if private or provider == "local" else transcript,
+                    duration=duration, source=provider)
         if self.qa_mode:
             print(f'[Bobby][QA] {provider.title()} transcript: "{transcript}"', flush=True)
         else:
@@ -1316,8 +1277,8 @@ class BobbyAssistant:
                   f"transcribed={bool(transcript)}", flush=True)
         return transcript
 
-    def _stream_deepgram(self, stream, input_rate, follow=None):
-        from bobby_flux import FluxStream
+    def _stream_command(self, stream, input_rate, follow=None):
+        from bobby_flux import FluxStream, OfflineStream
 
         turn = self.turn
 
@@ -1356,7 +1317,12 @@ class BobbyAssistant:
                             continue
                         self.on_state_change("LISTENING", "follow:hearing:0")
                         deadline = time.monotonic() + 12
-                    flux = FluxStream(key, terms, stopped)
+                    if speech_provider() == "local":
+                        flux = OfflineStream(stopped)
+                    elif speech_provider() == "deepgram":
+                        flux = FluxStream(key, terms, stopped)
+                    else:
+                        raise ValueError("Unknown BOBBY_STT_PROVIDER")
                     captured = len(pre_roll)
                     for chunk in pre_roll:
                         flux.send(chunk)
@@ -1367,7 +1333,7 @@ class BobbyAssistant:
             if stopped() or not flux:
                 return "", 0
             if not flux.done.is_set():
-                self.record("timeout", source="deepgram")
+                self.record("timeout", source=speech_provider())
                 return "", captured * CHUNK_SAMPLES * 1000 // TARGET_RATE
             if flux.error:
                 raise RuntimeError(flux.error)
@@ -1376,78 +1342,6 @@ class BobbyAssistant:
             if flux:
                 flux.done.set()
             self.on_audio_level(0.0)
-
-    def _record_from_stream(self, stream, input_rate: int, max_seconds=7.5, follow=None) -> bytes:
-        if follow:
-            self.on_state_change("LISTENING", f"follow:{follow.mode}:{WINDOWS[follow.mode]}")
-        else:
-            self.on_state_change("LISTENING", "Listening... ask me anything!")
-        frames = []
-        silent_chunks = 0
-        voiced_chunks = 0
-        speech_started = False
-        read_size = max(1, int(round(CHUNK_SAMPLES * input_rate / TARGET_RATE)))
-        max_chunks = int((max_seconds * TARGET_RATE) / CHUNK_SAMPLES)
-
-        wait_chunks = int(WINDOWS[follow.mode] * TARGET_RATE / CHUNK_SAMPLES) if follow else 0
-        for i in range(max_chunks + wait_chunks):
-            if not self.running or self.muted or self.turn.cancel.is_set():
-                return b""
-            if follow and not speech_started and i >= wait_chunks:
-                self.on_audio_level(0)
-                return b""
-            if follow and not speech_started:
-                frames = frames[-4:]
-            if len(frames) >= max_chunks:
-                break
-            audio, _ = stream.read(read_size)
-            pcm16 = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
-            frames.append(pcm16)
-
-            rms = float(np.sqrt(np.mean(pcm16.astype(np.float32) ** 2)))
-            self.on_audio_level(min(1.0, rms / 4500.0))
-
-            if rms > 420:
-                voiced_chunks += 1
-                if voiced_chunks >= 2:
-                    if follow and not speech_started:
-                        self.on_state_change("LISTENING", "follow:hearing:0")
-                    speech_started = True
-                silent_chunks = 0
-            elif speech_started:
-                silent_chunks += 1
-                if silent_chunks > 16:
-                    break
-            else:
-                voiced_chunks = 0
-
-        self.on_audio_level(0.0)
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(TARGET_RATE)
-            wf.writeframes(b"".join(f.tobytes() for f in frames))
-        return buf.getvalue()
-
-    def transcribe_wit(self, wav_bytes: bytes) -> str:
-        self.on_state_change("THINKING", "Decoding your voice with Wit.ai...")
-        token = os.getenv("WIT_AI_TOKEN", "").strip()
-        if not token:
-            raise RuntimeError("Missing WIT_AI_TOKEN in ~/bobby/.env")
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "audio/wav",
-        }
-        url = "https://api.wit.ai/speech?v=20240304"
-        hints = scanner_hints(self.tool_broker.get_states().get(SCANNER_ID, {}))
-        # Wit expects percent-encoded JSON, including %20 for spaces.
-        endpoint = url + "&entities=" + quote(hints, safe="") if hints else url
-        resp = requests.post(endpoint, headers=headers, data=wav_bytes, timeout=25)
-        if hints and resp.status_code in (400, 413, 414, 422):
-            resp = requests.post(url, headers=headers, data=wav_bytes, timeout=25)
-        resp.raise_for_status()
-        return parse_wit_response(resp.text).strip()
 
     def _custom_apps_mcp_summary(self) -> str:
         """Read hud/custom_apps.json + live reported card states to build Bobby's Mini-MCP tool & context manifest."""
@@ -1845,6 +1739,22 @@ class BobbyAssistant:
                 and not self.muted and not self._ringing and not self.media_active
                 and not self.speaker_muted and not self.qa_mode and self.running)
 
+    def _speak_local(self, text, turn):
+        # No shell, temporary recording, cloud TTS or HUD transcript.
+        try:
+            data = subprocess.run(["espeak-ng", "--stdout", "--stdin", "-v", "en-us", "-s", "155"],
+                                  input=text[:650].encode(), stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, check=True, timeout=5).stdout
+            if turn.cancel.is_set() or self.muted or self.speaker_muted or turn is not self.turn:
+                return False
+            with wave.open(io.BytesIO(data)) as source:
+                pcm = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2")
+                return safe_play_pcm(pcm.astype(np.float32) / 32768, source.getframerate(),
+                                     device=self.speaker_device, cancel_event=turn.cancel)
+        finally:
+            if self.turn is turn:
+                self._tts_speaking = False
+
     def _deliver(self, entry, turn):
         if not turn.voice or turn.cancel.is_set() or self.speaker_muted or self.muted:
             return
@@ -1854,7 +1764,10 @@ class BobbyAssistant:
             try:
                 if turn.cancel.is_set() or self.turn is not turn:
                     return
-                done = self.speak_elevenlabs(entry["spoken"], owner=turn)
+                if entry.get("private") or speech_provider() == "local":
+                    done = self._speak_local(entry["spoken"], turn)
+                else:
+                    done = self.speak_elevenlabs(entry["spoken"], owner=turn)
                 if turn.cancel.is_set():
                     return
                 self.record("speech", status="played" if done else "interrupted")
@@ -1906,6 +1819,20 @@ class BobbyAssistant:
             self.record("end", reason="dismissed")
             turn.cancel.set()
             return None
+        context = previous.resume if previous and previous.resume else {}
+        if not context or context.get("appId") == "local-places":
+            local = getattr(self, "local_answers", None)
+            if local:
+                from bobby_school import answer
+                school = answer(user_text) if not self.qa_mode else None
+                result = (school, None) if school else local.answer(user_text, context or None)
+                if result:
+                    spoken, resume = result
+                    self._deliver(dict(private=True, spoken=spoken, resume=resume,
+                                       mode="explore" if resume else "complete"), turn)
+                    return None
+            if context:
+                return None
         state = self.tool_broker.get_states().get(SCANNER_ID)
         command = None
         if previous and previous.resume:
@@ -1947,6 +1874,9 @@ class BobbyAssistant:
         if command:
             entry = self._app_reply(command, user_text, turn)
         else:
+            if speech_provider() == "local":
+                self._deliver(dict(private=True, spoken="I can't answer that offline yet."), turn)
+                return None
             entry = self.ask_gemini(user_text)
         if not entry or turn.cancel.is_set():
             return None
@@ -1977,9 +1907,7 @@ class BobbyAssistant:
                     )
                 )
                 with stream_ctx as stream:
-                    provider = os.getenv("BOBBY_STT_PROVIDER", "wit").strip().lower()
-                    default = "1" if provider == "deepgram" else "0"
-                    continuous = os.getenv("BOBBY_CONTINUOUS_WAKE", default) == "1"
+                    continuous = os.getenv("BOBBY_CONTINUOUS_WAKE", "1") == "1"
                     history = deque(maxlen=3)  # 240 ms including the trigger block
                     ring_pre_roll = []
                     ring_burst = []
@@ -1996,7 +1924,7 @@ class BobbyAssistant:
                             try:
                                 self.interrupt_dialogue("text")
                                 self.turn = Turn()
-                                self.record("text", text=queued_prompt)
+                                self.record("text", text="[private]" if speech_provider() == "local" else queued_prompt)
                                 self._handle_prompt(queued_prompt)
                             except Exception as e:
                                 print(f"[Bobby] Text prompt error: {e}", flush=True)

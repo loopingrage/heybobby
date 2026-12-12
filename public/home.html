@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Google Home · Mission Control</title>
+<link rel="stylesheet" href="/home.css">
+</head>
+<body>
+<header><a href="/"><b class="mark">••</b> Mission Control</a><span>Parent workspace</span><button hidden id="lock">Lock</button></header>
+<main>
+<div class="intro">
+<div><small>HOME CONNECTIONS</small><h1>Google Home</h1>
+<p>Connect your home from this laptop. Pick the lights that belong to one bedroom and check what your thermostat reports.</p></div>
+<svg viewBox="0 0 320 160" aria-hidden="true">
+<defs><radialGradient id="glow"><stop stop-color="#ffbe7b" stop-opacity=".28"/><stop offset="1" stop-color="#ffbe7b" stop-opacity="0"/></radialGradient></defs>
+<circle cx="186" cy="85" r="82" fill="url(#glow)"/>
+<path d="M0 147 75 91 112 111 192 63 245 101 290 78 320 112V160H0" fill="#17313d"/>
+<path d="M0 145 104 122 147 132 290 104 320 115V160H0" fill="#204855"/>
+<path d="M117 92 179 44 241 92V146H117Z" fill="#09161f"/><path d="M104 98 179 38 254 98" fill="none" stroke="#8fe1cb" stroke-width="5" stroke-linecap="round"/>
+<path d="M142 96h26v29h-26zm49 0h26v29h-26z" fill="#ffd193"/>
+<path d="M64 14a23 23 0 1 0 26 30 25 25 0 0 1-26-30" fill="#ffe5b8"/>
+<path d="m42 153 25-60 25 60m162 1 25-65 25 65" fill="#0a1b25"/>
+<g fill="#e5fafa"><circle cx="28" cy="72" r="2"/><circle cx="135" cy="17" r="2"/><circle cx="227" cy="25" r="1.5"/><circle cx="304" cy="61" r="2"/></g></svg></div>
+<div class="layout"><nav aria-label="Setup steps"><small>SETUP GUIDE</small>
+<div id="steps"></div><p id="progress"></p><progress max="5" value="0"></progress>
+<p class="aside">Google credentials stay on this laptop. The Pi and mini apps can’t use these parent controls.</p>
+</nav>
+<section>
+<article>
+<small>01 &nbsp; / &nbsp; MEMBERSHIP</small><h2>Check your plan first</h2>
+<p>Look for <strong>Google Home Premium Advanced</strong> on the account that owns your home. Google One by itself doesn’t guarantee access.</p>
+<ul><li><b>Google AI Ultra</b> includes Advanced.</li><li><b>Google AI Pro</b> includes Standard. Check for the Advanced add-on.</li><li><b>Other Google One plans</b> vary. Check your benefits before buying anything.</li></ul>
+<a class="action" href="https://one.google.com/benefits">Check my benefits ↗</a>
+<a href="https://one.google.com/settings">Manage plan ↗</a>
+<p>Only need Lutron Caséta lights? A separate local hub integration can work without a Google upgrade. For this Google Home guide, confirm your switches appear as lights in the Google Home app. This page never changes your plan.</p>
+<a href="https://support.google.com/googlehome/answer/14674938">Plan details ↗</a>
+<a href="https://developers.home.google.com/mcp/home">Google’s requirements ↗</a>
+</article>
+<article hidden>
+<small>02 &nbsp; / &nbsp; GOOGLE CLOUD</small><h2>Give your home a project</h2>
+<p>Use your personal Google account. Keep the same project selected in each Google tab.</p>
+<h3>1. Create a project</h3><p>Name it something easy to spot, like <b>Family Home Controls</b>. Select it in the project picker when it’s ready.</p>
+<a class="action" href="https://console.cloud.google.com/projectcreate">Create project ↗</a>
+<h3>2. Enable the Home API</h3><p>Click <b>Enable</b> for <code>home.googleapis.com</code>. If Google asks for access approval, wait for approval before connecting.</p>
+<a href="https://console.cloud.google.com/apis/library/home.googleapis.com">Open Home API ↗</a>
+<a href="https://console.cloud.google.com/apis/library">API library ↗</a>
+</article>
+<article hidden>
+<small>03 &nbsp; / &nbsp; CONSENT</small><h2>Choose who can sign in</h2>
+<p>Open Google Auth Platform and click <b>Get started</b>. Enter your project’s name, support email and contact email. Choose <b>External</b> and finish setup.</p>
+<a class="action" href="https://console.cloud.google.com/auth/branding">Set up branding ↗</a>
+<h3>Add yourself as a test user</h3><p>In Audience, find <b>Test users → Add users</b>. Add the adult account that controls your home. Keep the app in Testing. Google requires a fresh sign-in every seven days in this mode.</p>
+<a href="https://console.cloud.google.com/auth/audience">Open audience ↗</a>
+<h3>Review data access</h3><p>Google Home uses the scope below for device discovery, state and control. If asked, add it under <b>Data Access → Add or remove scopes</b>.</p>
+<code>https://www.googleapis.com/auth/home.platform.v2</code>
+<a href="https://console.cloud.google.com/auth/scopes">Review scopes ↗</a>
+</article>
+<article hidden>
+<small>04 &nbsp; / &nbsp; AUTHORIZATION</small><h2>Connect this laptop</h2>
+<p>Create a new OAuth client. Choose <b>Web application</b>. Under <b>Authorized redirect URIs</b>, add this exact address, then click Create and download the JSON.</p>
+<div class="copy"><code id="uri">http://127.0.0.1:8989/oauth/callback</code><button id="copy">Copy</button></div>
+<a class="action" href="https://console.cloud.google.com/auth/clients/create">Create OAuth client ↗</a><a href="https://console.cloud.google.com/auth/clients">Existing clients ↗</a>
+<h3 id="prompt">Parent controls</h3>
+<form id="unlock"><label for="password">Local passphrase · 8 or more characters</label><input id="password" type="password" required minlength="8" maxlength="256" autocomplete="off"><button class="primary">Unlock</button></form>
+<div id="credentials" hidden>
+<label for="json">Web application JSON from Google</label><input id="json" type="file" accept=".json,application/json">
+<p id="clientNote">This private file stays on the parent computer. Never paste its contents in chat or commit it to Git.</p>
+<button id="connect" class="primary">Sign in with Google ↗</button>
+</div>
+</article>
+<article hidden>
+<small>05 &nbsp; / &nbsp; DEVICE REVIEW</small><h2>Choose bedroom lights</h2>
+<p id="locked">Unlock your parent controls in step 4 to fetch homes and devices.</p>
+<div id="controls" hidden>
+<label for="homes">Google Home</label><select id="homes"></select>
+<div id="devices"></div><button id="bind" class="primary" disabled>Save bedroom lights</button>
+<div id="power" hidden><h3>Parent test</h3><p id="saved"></p>
+<button data-power="on">Turn on</button><button data-power="off">Turn off</button></div>
+<h3>Climate · read only</h3><div id="climate"></div>
+<button id="refresh">Read current states</button><div id="states"></div></div>
+<p>Room selection uses specific device IDs. No thermostat adjustments, voice commands or automatic actions are enabled by this guide.</p>
+</article>
+<div id="notice" role="status"></div>
+<footer><button id="back">← Back</button><button id="next" class="primary">I have Advanced →</button></footer>
+<details id="access"><summary>Manage access</summary><p>Lock when you’re done. Disconnect removes the saved Google client, grant and bedroom list on this computer. Revoke Google access separately.</p>
+<button id="disconnect" disabled>Disconnect locally</button><a href="https://myaccount.google.com/connections">Google connections ↗</a></details>
+</section></div></main><script src="/home.js"></script></body></html>

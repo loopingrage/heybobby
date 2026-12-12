@@ -50,7 +50,7 @@ class FluxTests(unittest.TestCase):
         mic = Mock()
         mic.read.return_value = np.zeros(1280, dtype=np.int16), False
         with patch("bobby_engine.time.monotonic", side_effect=[0, 1, 11]):
-            self.assertEqual(self.bobby._stream_deepgram(mic, 16000, self.follow), ("", 0))
+            self.assertEqual(self.bobby._stream_command(mic, 16000, self.follow), ("", 0))
         connect.assert_not_called()
 
     @patch("bobby_flux.FluxStream")
@@ -68,7 +68,7 @@ class FluxTests(unittest.TestCase):
                 flux.done.set()
 
         flux.send.side_effect = sent
-        self.assertEqual(self.bobby._stream_deepgram(mic, 16000, self.follow), ("Number one.", 240))
+        self.assertEqual(self.bobby._stream_command(mic, 16000, self.follow), ("Number one.", 240))
         self.assertEqual([args[0][0] for args in flux.send.call_args_list],
                          [f.tobytes() for f in frames])
 
@@ -91,7 +91,7 @@ class FluxTests(unittest.TestCase):
             flux.send.side_effect = interrupt
             mic = Mock()
             mic.read.return_value = np.ones(1280, dtype=np.int16), False
-            self.assertEqual(self.bobby._stream_deepgram(mic, 16000), ("", 0))
+            self.assertEqual(self.bobby._stream_command(mic, 16000), ("", 0))
 
     def test_bounded_backlog(self):
         with patch("bobby_flux.threading.Thread"):
@@ -105,12 +105,10 @@ class FluxTests(unittest.TestCase):
     @patch.dict("os.environ", BOBBY_STT_PROVIDER="deepgram")
     def test_no_batch_upload_on_provider_failure(self):
         mic = Mock()
-        self.bobby.transcribe_wit = Mock()
-        with patch.object(self.bobby, "_stream_deepgram", side_effect=RuntimeError("offline")):
+        with patch.object(self.bobby, "_stream_command", side_effect=RuntimeError("offline")):
             with self.assertRaisesRegex(RuntimeError, "offline"):
                 self.bobby._capture_command(mic, 16000, None)
         mic.stop.assert_called_once()
-        self.bobby.transcribe_wit.assert_not_called()
 
     @patch("bobby_flux.FluxStream")
     def test_timeout_never_dispatches_partial(self, connect):
@@ -120,5 +118,5 @@ class FluxTests(unittest.TestCase):
         mic = Mock()
         mic.read.return_value = np.ones(1280, dtype=np.int16), False
         with patch("bobby_engine.time.monotonic", side_effect=[0, 1, 13]):
-            self.assertEqual(self.bobby._stream_deepgram(mic, 16000), ("", 80))
+            self.assertEqual(self.bobby._stream_command(mic, 16000), ("", 80))
         self.assertTrue(flux.done.is_set())

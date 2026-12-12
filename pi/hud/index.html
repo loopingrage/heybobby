@@ -553,6 +553,11 @@
         <button id="weatherLocate" class="sheet-btn" type="button">Use my area</button>
         <button id="weatherForget" class="sheet-btn" type="button">Turn off</button>
       </div>
+      <details id="wifiOptions" hidden>
+        <summary class="setting-label">Locate this Pi over Wi-Fi</summary>
+        <p class="setting-sub">A single lookup sends nearby access point IDs to beaconDB. Network names stay here. Only the rounded area is saved for weather.</p>
+        <button type="button" class="sheet-btn" id="weatherWifi">Allow one Wi-Fi lookup</button>
+      </details>
       <form id="weatherSearch">
         <div class="setting-row">
           <input id="weatherZip" inputmode="numeric" autocomplete="off" placeholder="US ZIP code" aria-label="US ZIP code" maxlength="5" pattern="[0-9]{5}" required>
@@ -737,5 +742,6 @@
 
   <script src="./scanner.js"></script>
   <script src="./hud.js"></script>
+  <script defer src="./school.js"></script>
 </body>
 </html>

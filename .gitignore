@@ -10,3 +10,9 @@ pi/hud/sleep-audio/*.mp3
 studio-data/
 qa-data/
 logs/
+# Private setup downloads and family data
+client_secret*.json
+*.ics
+speech.env
+deepgram.env
+places.json

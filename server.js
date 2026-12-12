@@ -23,7 +23,6 @@ const VAULT_FIELD_MAP = {
   geminiKey: 'GEMINI_API_KEY',
   geminiModel: 'GEMINI_MODEL',
   geminiModelCustom: 'GEMINI_MODEL_CUSTOM',
-  witToken: 'WIT_AI_TOKEN',
   elevenKey: 'ELEVENLABS_API_KEY',
   elevenVoiceId: 'ELEVENLABS_VOICE_ID',
   wakeModel: 'WAKE_WORD_MODEL',
@@ -79,9 +78,10 @@ function readLocalEnvVault() {
   return vault;
 }
 
-function writeLocalEnvVault(patch = {}, { allowClear = false } = {}) {
+function writeLocalEnvVault(patch = {}, { allowClear = false, speechKey } = {}) {
   const raw = readLocalEnvRaw();
   let changed = 0;
+  if (speechKey) { raw.DEEPGRAM_API_KEY = speechKey; changed++; }
   for (const [field, envKey] of Object.entries(VAULT_FIELD_MAP)) {
     if (!(field in patch)) continue;
     const val = String(patch[field] ?? '');
@@ -143,23 +143,62 @@ process.on('unhandledRejection', (reason) => {
   serverLog('error', `Unhandled promise rejection: ${reason?.stack || reason}`);
 });
 
+app.post('/api/home', express.json({limit:'32kb'}), async (req,res,next) => {
+  try { await (await import('./home.mjs')).handle(req,res); }
+  catch (_) { res.sendStatus(500); }
+});
 app.use(express.json({ limit: '25mb' }));
 // No LAN endpoint on the Pi. Require a fresh parent login on the local Mac.
-app.post('/api/family/activity', async (req,res) => {
+function parentAccess(req,res,next) {
   res.set('Cache-Control','no-store');
   const host = req.headers.host || '';
   if (!isLoopbackReq(req) || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
       req.headers.origin !== 'http://' + host || !req.is('application/json')) return res.sendStatus(403);
-  const day = req.body.day;
-  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.sendStatus(400);
   const env = readLocalEnvRaw(process.env.BOBBY_VAULT_FALLBACK || LOCAL_ENV_PATH);
   const expected = env.SSH_PASSWORD || env.SSH_PASSOWRD;
   const digest = s => crypto.createHash('sha256').update(s).digest();
   if (!expected || !env.SSH_HOST) return res.sendStatus(503);
   if (typeof req.body.password !== 'string' ||
       !crypto.timingSafeEqual(digest(req.body.password),digest(expected))) return res.sendStatus(403);
+  res.locals.parentSSH = {host:env.SSH_HOST, username:env.SSH_USER || 'bobby', password:expected};
+  next();
+}
+
+app.post('/api/family/import', parentAccess, (req,res) => {
+  const {kind, files} = req.body;
+  if (!['places','school','clear-school','clear-places'].includes(kind) || !Array.isArray(files))
+    return res.sendStatus(400);
+  const input = JSON.stringify({kind, files});
+  if (Buffer.byteLength(input)>6000000) return res.sendStatus(413);
+  const conn = new Client();
+  const timeout = setTimeout(fail, 30000);
+  function fail() {
+    clearTimeout(timeout);
+    conn.end();
+    if (!res.headersSent) res.sendStatus(502);
+  }
+  conn.once('ready', () => {
+    conn.exec('cd ~/bobby && venv/bin/python bobby_family.py', (error, stream) => {
+      if (error) return fail();
+      let output = '';
+      stream.on('data', b => {output += b.toString();});
+      stream.on('error', fail);
+      stream.on('close', code => {
+        if (code !== 0 || !/^\d+$/.test(output.trim())) return fail();
+        clearTimeout(timeout);
+        conn.end();
+        if (!res.headersSent) res.json({count:Number(output)});
+      });
+      stream.end(input);
+    });
+  }).on('error', fail).connect(resolveSSHConfig(res.locals.parentSSH));
+});
+
+app.post('/api/family/activity', parentAccess, async (req,res) => {
+  const day = req.body.day;
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.sendStatus(400);
   try {
-    const result = await runSSHCommand({host:env.SSH_HOST, username:env.SSH_USER || 'bobby', password:expected},
+    const result = await runSSHCommand(res.locals.parentSSH,
       `cd ~/bobby/data/activity && if test -f ${day}.jsonl; then cat ${day}.jsonl; fi`);
     if (result.code) return res.sendStatus(502);
     const rows = [];
@@ -171,17 +210,34 @@ app.post('/api/family/activity', async (req,res) => {
   } catch { res.sendStatus(502); }
 });
 
+// Write-only setup. Never hydrate this key into browser forms or arbitrary SSH requests.
+app.post('/api/setup/speech', async (req,res) => {
+  const host=req.headers.host;
+  if (!isLoopbackReq(req) || !/^(localhost|127\.0\.0\.1):\d+$/.test(host) ||
+      req.headers.origin!=='http://'+host || !req.is('application/json')) return res.sendStatus(403);
+  const {ssh,key}=req.body;
+  if (typeof key!=='string' || !/^[A-Za-z0-9._-]{12,256}$/.test(key)) return res.sendStatus(400);
+  try {
+    const prep=await runSSHCommand(ssh,'umask 077; mkdir -p ~/.config/heybobby && chmod 700 ~/.config/heybobby && echo -n "$HOME"');
+    if (prep.code || !/^\/[a-zA-Z0-9_/-]+$/.test(prep.stdout.trim())) return res.sendStatus(502);
+    const name='deepgram-'+crypto.randomBytes(12).toString('hex');
+    await uploadFilesSFTP(ssh,{[prep.stdout.trim()+'/.config/heybobby/'+name]:'DEEPGRAM_API_KEY='+key+'\n'});
+    const install=await runSSHCommand(ssh,'cd ~/.config/heybobby && chmod 600 '+name+' && mv '+name+' deepgram.env');
+    if (install.code) return res.sendStatus(502);
+    writeLocalEnvVault({}, {speechKey:key});
+    res.sendStatus(204);
+  } catch (_) { res.sendStatus(502); }
+});
+
 // Auto-hydrate missing API keys on POST requests from local gitignored .env vault!
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.body && typeof req.body === 'object' && req.path !== '/api/local-vault') {
     const vault = readLocalEnvVault();
     if (!req.body.geminiKey && vault.geminiKey) req.body.geminiKey = vault.geminiKey;
-    if (!req.body.witToken && vault.witToken) req.body.witToken = vault.witToken;
     if (!req.body.elevenKey && vault.elevenKey) req.body.elevenKey = vault.elevenKey;
     if (!req.body.elevenVoiceId && vault.elevenVoiceId) req.body.elevenVoiceId = vault.elevenVoiceId;
     if (req.body.keys && typeof req.body.keys === 'object') {
       if (!req.body.keys.geminiKey && vault.geminiKey) req.body.keys.geminiKey = vault.geminiKey;
-      if (!req.body.keys.witToken && vault.witToken) req.body.keys.witToken = vault.witToken;
       if (!req.body.keys.elevenKey && vault.elevenKey) req.body.keys.elevenKey = vault.elevenKey;
       if (!req.body.keys.elevenVoiceId && vault.elevenVoiceId) req.body.keys.elevenVoiceId = vault.elevenVoiceId;
     }
@@ -372,7 +428,6 @@ function buildEnvFile(keys = {}) {
   const lines = [
     `GEMINI_API_KEY=${(keys.geminiKey || '').trim()}`,
     `GEMINI_MODEL=${(keys.geminiModel || 'gemini-3.5-flash-lite').trim()}`,
-    `WIT_AI_TOKEN=${(keys.witToken || '').trim()}`,
     `ELEVENLABS_API_KEY=${(keys.elevenKey || '').trim()}`,
     `ELEVENLABS_VOICE_ID=${(keys.elevenVoiceId || 'JBFqnCBsd6RMkjVDRZzb').trim()}`,
     `WAKE_WORD_MODEL=${(keys.wakeModel || 'hey_jarvis').trim()}`,
@@ -393,7 +448,7 @@ function shellEscape(str) {
 
 function hudDeploymentFiles(home, sources) {
   const files = {};
-  for (const name of ['index.html', 'hud.css', 'hud.js', 'scanner.js', 'pokedex.json', 'custom_apps.json', 'noto-emoji.woff2', 'noto-emoji-LICENSE.txt']) {
+  for (const name of ['index.html', 'hud.css', 'hud.js', 'scanner.js', 'school.js', 'pokedex.json', 'custom_apps.json', 'noto-emoji.woff2', 'noto-emoji-LICENSE.txt']) {
     files[`${home}/bobby/hud/${name}`] = sources['hud/' + name] ?? fs.readFileSync(path.join(PI_DIR, 'hud', name));
   }
   return files;
@@ -401,10 +456,15 @@ function hudDeploymentFiles(home, sources) {
 
 function loadPiSourceFiles() {
   return {
+    'bobby_calendar.py': fs.readFileSync(path.join(PI_DIR, 'bobby_calendar.py'), 'utf8'),
+    'bobby_family.py': fs.readFileSync(path.join(PI_DIR, 'bobby_family.py'), 'utf8'),
+    'bobby_local.py': fs.readFileSync(path.join(PI_DIR, 'bobby_local.py'), 'utf8'),
+    'bobby_school.py': fs.readFileSync(path.join(PI_DIR, 'bobby_school.py'), 'utf8'),
     'bobby_flux.py': fs.readFileSync(path.join(PI_DIR, 'bobby_flux.py'), 'utf8'),
     'bobby_turns.py': fs.readFileSync(path.join(PI_DIR, 'bobby_turns.py'), 'utf8'),
     'bobby_activity.py': fs.readFileSync(path.join(PI_DIR, 'bobby_activity.py'), 'utf8'),
     'bobby_engine.py': fs.readFileSync(path.join(PI_DIR, 'bobby_engine.py'), 'utf8'),
+    'school-setup.sh': fs.readFileSync(path.join(PI_DIR, 'school-setup.sh'), 'utf8'),
     'open-bobby.sh': fs.readFileSync(path.join(PI_DIR, 'open-bobby.sh'), 'utf8'),
     'bobby_server.py': fs.readFileSync(path.join(PI_DIR, 'bobby_server.py'), 'utf8'),
     'test_helpers.py': fs.readFileSync(path.join(PI_DIR, 'test_helpers.py'), 'utf8'),
@@ -517,6 +577,12 @@ app.post('/api/stream-step', async (req, res) => {
         send(kind, chunk);
       });
 
+    if (step === 'school-tools') {
+      const r = await streamRun('sudo apt-get update && sudo apt-get install -y --no-remove --no-install-recommends evolution-data-server gir1.2-ecal-2.0 gnome-online-accounts gnome-online-accounts-gtk python3-icalendar && bash ~/bobby/school-setup.sh --install');
+      send('done',{ok:r.code===0,message:r.code===0?'Open School Calendar Setup on the Pi desktop.':'Sync the Pi code first and check the package log.'});
+      return res.end();
+    }
+
     if (step === 'prep-display') {
       send('status', 'Disabling Raspberry Pi screen blanking so BOBBY-DEX stays awake...');
       const cmd =
@@ -532,7 +598,7 @@ app.post('/api/stream-step', async (req, res) => {
     if (step === 'hardware') {
       send('status', 'Installing system audio, math, and display packages (this takes 1-2 mins)...');
       const cmd =
-        'sudo apt-get update && sudo apt-get install -y python3-venv libportaudio2 portaudio19-dev libasound2-dev && (sudo apt-get install -y libopenblas-dev || sudo apt-get install -y libatlas-base-dev || true) && (which chromium || which chromium-browser || sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || true) && echo "--- AUDIO CAPTURE ---" && arecord -l || true';
+        'sudo apt-get update && sudo apt-get install -y espeak-ng python3-venv libportaudio2 portaudio19-dev libasound2-dev && (sudo apt-get install -y libopenblas-dev || sudo apt-get install -y libatlas-base-dev || true) && (which chromium || which chromium-browser || sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || true) && echo "--- AUDIO CAPTURE ---" && arecord -l || true';
       const out = await streamRun(cmd);
       send('done', { ok: out.code === 0, message: out.code === 0 ? 'System audio & Chromium kiosk packages ready!' : `Exited with code ${out.code}` });
       return res.end();
@@ -543,7 +609,7 @@ app.post('/api/stream-step', async (req, res) => {
       const cmd = [
         'python3 -m venv ~/bobby/venv',
         '~/bobby/venv/bin/pip install --upgrade pip',
-        '~/bobby/venv/bin/pip install "websockets>=14" google-genai openwakeword sounddevice numpy requests python-dotenv onnxruntime yt-dlp ytmusicapi',
+        '~/bobby/venv/bin/pip install "websockets>=14" icalendar google-genai openwakeword sounddevice numpy requests python-dotenv onnxruntime yt-dlp ytmusicapi',
         '~/bobby/venv/bin/python -c "import openwakeword, openwakeword.utils as u; u.download_models() if hasattr(u, \'download_models\') else None; print(\'OpenWakeWord models ready!\')"',
       ].join(' && ');
       const out = await streamRun(cmd);
@@ -578,18 +644,23 @@ app.post('/api/stream-step', async (req, res) => {
           ? hudDeploymentFiles(home, sources)
           : {
               [`${home}/bobby/.env`]: envContent,
+              [`${home}/bobby/bobby_calendar.py`]: sources['bobby_calendar.py'],
+              [`${home}/bobby/bobby_family.py`]: sources['bobby_family.py'],
+              [`${home}/bobby/bobby_local.py`]: sources['bobby_local.py'],
+              [`${home}/bobby/bobby_school.py`]: sources['bobby_school.py'],
               [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
               [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
               [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
               [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
               [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
+              [`${home}/bobby/school-setup.sh`]: sources['school-setup.sh'],
               [`${home}/bobby/open-bobby.sh`]: sources['open-bobby.sh'],
               [`${home}/bobby/test_helpers.py`]: sources['test_helpers.py'],
               ...hudDeploymentFiles(home, sources),
             };
 
       await uploadFilesSFTP(ssh, fileMap);
-      if (step !== 'sync-apps') await runSSHCommand(ssh, 'bash ~/bobby/open-bobby.sh --install');
+      if (step !== 'sync-apps') await runSSHCommand(ssh, 'bash ~/bobby/open-bobby.sh --install && bash ~/bobby/school-setup.sh --install');
       let extraSleepCount = 0;
       const sleepAudioDir = path.join(PI_DIR, 'hud', 'sleep-audio');
       if (fs.existsSync(sleepAudioDir)) {
@@ -711,7 +782,7 @@ app.post('/api/stream-step', async (req, res) => {
     const testMap = {
       'test-speaker': '--test-speaker',
       'test-mic': '--test-mic',
-      'test-wit': '--test-wit',
+      'test-deepgram': '--test-deepgram',
       'test-gemini': `--test-gemini ${shellEscape(prompt || 'Introduce yourself as Bobby in 2 fun sentences!')}`,
       'test-tts': `--test-tts ${shellEscape(prompt || 'Systems online! Hey, I am Bobby, and my speakers are working!')}`,
     };
@@ -1236,83 +1307,25 @@ app.put('/api/studio/apps/:appId/tools', (req, res) => {
   }
 });
 
-// Real Wit.ai Speech-to-Text for Slide 15 True-to-Life Studio Simulator (same endpoint as Pi!)
-function parseWitChunkedJson(rawText) {
-  let best = '';
-  const text = String(rawText || '');
-  let idx = 0;
-  while (idx < text.length) {
-    while (idx < text.length && /\s/.test(text[idx])) idx++;
-    if (idx >= text.length) break;
-    if (text[idx] !== '{') {
-      idx++;
-      continue;
-    }
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    let end = idx;
-    for (; end < text.length; end++) {
-      const ch = text[end];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === '\\') esc = true;
-        else if (ch === '"') inStr = false;
-      } else {
-        if (ch === '"') inStr = true;
-        else if (ch === '{') depth++;
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0) {
-            end++;
-            break;
-          }
-        }
-      }
-    }
-    const slice = text.slice(idx, end);
-    try {
-      const obj = JSON.parse(slice);
-      if (obj && typeof obj.text === 'string' && obj.text.trim()) {
-        best = obj.text.trim();
-      }
-    } catch (_) {}
-    idx = end;
-  }
-  return best;
-}
-
+// Studio sends an already captured WAV. The Pi uses Flux for live commands.
 app.post('/api/studio/voice-stt', async (req, res) => {
+  if (!isLoopbackReq(req)) return res.sendStatus(403);
+  const token = readLocalEnvRaw().DEEPGRAM_API_KEY ||
+    readLocalEnvRaw(process.env.BOBBY_VAULT_FALLBACK || LOCAL_ENV_PATH).DEEPGRAM_API_KEY;
+  if (!token) return res.status(400).json({ok:false,error:'Set DEEPGRAM_API_KEY in the local .env.'});
+  const wav = Buffer.from(String(req.body?.wavBase64 || ''), 'base64');
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
+    return res.status(400).json({ok:false,error:'Expected WAV audio.'});
   try {
-    const token = String(req.body?.witToken || '').trim();
-    const wavBase64 = String(req.body?.wavBase64 || '').trim();
-    if (!token) return res.status(400).json({ ok: false, error: 'Missing Wit.ai Server Token on Slide 8.' });
-    if (!wavBase64) return res.status(400).json({ ok: false, error: 'No audio captured.' });
-
-    const wavBuf = Buffer.from(wavBase64, 'base64');
-    serverLog('info', `[Studio Voice] Sending ${(wavBuf.length / 1024).toFixed(1)} KB WAV to Wit.ai STT...`);
-    const r = await fetch('https://api.wit.ai/speech?v=20240304', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'audio/wav',
-      },
-      body: wavBuf,
-      signal: AbortSignal.timeout(25000),
+    const r = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&mip_opt_out=true', {
+      method:'POST', headers:{Authorization:'Token ' + token,'Content-Type':'audio/wav'},
+      body:wav, signal:AbortSignal.timeout(15000), redirect:'error'
     });
-
-    const raw = await r.text();
-    if (!r.ok) {
-      const msg = `Wit.ai error (${r.status}): ${raw.slice(0, 180)}`;
-      serverLog('error', `[Studio Voice] ${msg}`);
-      return res.status(r.status).json({ ok: false, error: msg });
-    }
-    const transcript = parseWitChunkedJson(raw);
-    serverLog('info', `[Studio Voice] Wit.ai ${transcript ? 'transcribed audio' : 'heard silence'}`);
-    res.json({ ok: true, text: transcript });
-  } catch (err) {
-    serverLog('error', `[Studio Voice] STT exception: ${err.message}`);
-    res.status(500).json({ ok: false, error: err.message });
+    if (!r.ok) return res.status(502).json({ok:false,error:'Deepgram returned HTTP ' + r.status});
+    const data = await r.json();
+    res.json({ok:true,text:data.results.channels[0].alternatives[0].transcript});
+  } catch (_) {
+    res.status(502).json({ok:false,error:'Deepgram transcription unavailable.'});
   }
 });
 

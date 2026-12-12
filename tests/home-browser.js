@@ -1,0 +1,54 @@
+const assert=require('node:assert/strict');
+const express=require('express');
+const {once}=require('events');
+const {chromium}=require('playwright');
+(async()=>{
+  const app=express();
+  app.use(express.static('public'));
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const browser=await chromium.launch();
+  try {
+    const page=await browser.newPage({viewport:{width:1160,height:920}});
+    const errors=[];
+    const requests=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const lamp={name:'Reading lamp',id:'d1',room:'Bedroom'};
+    const mock={
+      status:{registered:false,callback:'http://127.0.0.1:8989/oauth/callback'},
+      unlock:{session:'fake'},connect:{ok:true},homes:{homes:[{id:'demo',name:'Demo home'}]},
+      devices:{lights:[lamp],climate:[{name:'Hall thermostat'}]},
+      bind:{binding:{structureId:'demo',devices:[{displayName:lamp.name,id:lamp.id}]}},
+      power:{ok:true},states:{states:[{name:lamp.name,traits:{OnOff:{states:{onOff:true}}}}]},lock:{ok:true}
+    };
+    await page.route('**/api/home',r=>{
+      const message=r.request().postDataJSON();
+      requests.push(message.op);
+      return r.fulfill({json:mock[message.op]});
+    });
+    await page.goto('http://127.0.0.1:'+server.address().port+'/home.html');
+    if(process.env.BOBBY_PREVIEW) await page.screenshot({path:'logs/home-preview.png',fullPage:true});
+    for(let i=0;i<3;i++) await page.click('#next');
+    await page.fill('#password','test-fixture');
+    await page.click('#unlock button');
+    await page.setInputFiles('#json',{name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+    await page.click('#connect');
+    await page.check('#devices input');
+    await page.click('#bind');
+    await page.waitForSelector('#power button');
+    assert(!requests.includes('power'));
+    page.once('dialog',d=>d.dismiss());
+    await page.click('#power [data-power=off]');
+    assert(!requests.includes('power'));
+    page.once('dialog',d=>d.accept());
+    await page.click('#power [data-power=on]');
+    await page.waitForSelector('#states .item');
+    assert.equal(requests.filter(x=>x==='power').length,1);
+    await page.click('#lock');
+    assert.equal(await page.textContent('#devices'),'');
+    await page.setViewportSize({width:375,height:812});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.deepEqual(errors,[]);
+    console.log('Parent onboarding, mock discovery, binding, confirmation, lock and mobile layout passed');
+  } finally {await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -2,6 +2,17 @@
 
 Bobby can show assignments alongside personal tasks and answer “What math homework is due tomorrow?” using a private local copy. Myles can check off work on Bobby. Only Classroom knows whether an assignment has been submitted. Bobby never writes back to school.
 
+## Automatic updates after one parent setup
+
+Use this only when the school permits an approved desktop account to sync class calendars. The Pi reads selected calendars from [Evolution Data Server](https://gnome.pages.gitlab.gnome.org/evolution-data-server/libecal/class.Client.html). The [desktop account manager](https://help.gnome.org/gnome-help/accounts-add.html) owns Google authentication and any renewed sign-in. Bobby never sees the Google password or tokens. Google lists [which items reach Classroom calendars](https://support.google.com/edu/classroom/answer/6272985). Assignments without dates need another approved source.
+
+1. Sync the current code and use **Install school calendar tools** in Mission Control step 8. This installs the Debian packages evolution-data-server, gir1.2-ecal-2.0, gnome-online-accounts, gnome-online-accounts-gtk and python3-icalendar. Use the Pi desktop session, not a remote root shell.
+2. Open **School Calendar Setup** on the Pi desktop. Choose setup, open Online Accounts and add the school account only if authorized. Review the requested permissions and enable only Calendar. Do not continue if Google or the district blocks access. Never use a personal account to bypass the restriction.
+3. Choose just class calendars and label them. All dated events on those calendars can appear, including non-assignment events. Do not select personal calendars. A per-user timer checks every 15 minutes while the desktop session is running. Upstream changes can take longer. The timestamp records the local read, not a guaranteed Google refresh. A failed refresh preserves the last copy. Reconnect if the account expires.
+4. Use **School Calendar Setup → Disconnect** to stop the timer and erase the school copy. Remove the account separately in desktop settings.
+
+If a managed account cannot sync, an authorized file feed can supply the fallback below. For a manual snapshot use **Family → School calendar and nearby places** on the laptop. Disconnect automatic updates first. No class data needs to be committed.
+
 ## Why there's no Google sign-in button
 
 The district's private calendar link setting and third-party app authorization are different controls. An authorized app would normally use a browser and Google's [Calendar API read-only scopes](https://developers.google.com/calendar/api/auth), with access permitted by the district. **Google's [API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy) advises against Google Sign-In and account-linked OAuth APIs for apps primarily directed at children.** This applies to Bobby as designed. A parent holding the developer key does not remove that issue.

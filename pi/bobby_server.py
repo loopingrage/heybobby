@@ -16,7 +16,7 @@ import requests
 from google.genai import types as genai_types
 
 from bobby_activity import Activity
-from bobby_engine import AppToolBroker, BobbyAssistant, CardStore
+from bobby_engine import speech_provider, AppToolBroker, BobbyAssistant, CardStore
 
 HOST = "0.0.0.0"
 PORT = int(os.getenv("BOBBY_HUD_PORT", "8080"))
@@ -155,7 +155,7 @@ class BobbyAppRuntime:
 
     def _hud_version(self) -> str:
         parts = []
-        for fn in ("index.html", "hud.css", "hud.js", "scanner.js", "pokedex.json", "custom_apps.json"):
+        for fn in ("index.html", "hud.css", "hud.js", "scanner.js", "school.js", "pokedex.json", "custom_apps.json"):
             p = os.path.join(HUD_DIR, fn)
             try:
                 st = os.stat(p)
@@ -634,6 +634,26 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
 
+        if req_path == "/api/school":
+            from bobby_school import handle
+            return handle(self, body, PORT, RUNTIME.assistant.qa_mode)
+
+        if req_path in ("/api/clock/forecast", "/api/clock/wifi"):
+            if (self.client_address[0] not in ("127.0.0.1", "::1") or RUNTIME.assistant.qa_mode
+                    or self.headers.get("Host") != f"localhost:{PORT}"
+                    or self.headers.get("Origin") != f"http://localhost:{PORT}" or not isinstance(body, dict)):
+                return self._send_json({"ok": False}, 403)
+            try:
+                if req_path.endswith("/wifi"):
+                    from bobby_local import wifi_area
+                    if body.get("consent") is not True:
+                        return self._send_json({"ok": False}, 400)
+                    return self._send_json({"area": wifi_area()})
+                RUNTIME.assistant.local_answers.forecast(body["forecast"])
+                return self._send_json({"ok": True})
+            except Exception:
+                return self._send_json({"ok": False}, 503)
+
         if req_path == "/api/activity":
             if (self.client_address[0] not in ("127.0.0.1", "::1")
                     or self.headers.get("Origin") != f"http://localhost:{PORT}"
@@ -795,6 +815,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json({"ok": False, "error": str(e)}, 500)
 
+        if req_path == "/api/sleep/tts" and speech_provider() == "local":
+            return self._send_json({"ok": False, "error": "Cloud speech is off"}, 403)
         if req_path == "/api/sleep/tts":
             story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("storyId") or "story"))[:40] or "story"
             seg_idx = max(0, int(body.get("segIndex") or 0))
@@ -859,7 +881,10 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             quiet_ui = bool(body.get("quiet_ui", False))
             RUNTIME.log("narration", text=txt)
             try:
-                completed = RUNTIME.assistant.speak_elevenlabs(txt, quiet_ui=quiet_ui)
+                if speech_provider() == "local":
+                    completed = RUNTIME.assistant._speak_local(txt, RUNTIME.assistant.turn)
+                else:
+                    completed = RUNTIME.assistant.speak_elevenlabs(txt, quiet_ui=quiet_ui)
                 if not quiet_ui:
                     RUNTIME.assistant.on_state_change("IDLE", RUNTIME.assistant._idle_prompt())
                 return self._send_json({"ok": True, "cancelled": not completed})

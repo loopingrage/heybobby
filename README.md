@@ -21,6 +21,8 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🎙️ **Hands-free conversation** | Say “Hey Bobby” or tap the mic. Answer a question, pick “number two” or ask a follow-up without repeating the wake word. A soft cue and a shrinking indicator tell you when Bobby is listening. |
 | 🗣️ **Voice and touch together** | Start by voice and finish with a tap. Browse quietly by touch. Interrupt a spoken reply, mute the speakers or pause microphone listening independently. |
 | 🌤️ **Lookout clock** | Watch the sun cross the lake and the stars come out. Turn on local weather for a tiny temperature reading, real sunrise and sunset times, clouds, fog, rain and snow. |
+| 📚 **School calendar** | [Sync approved desktop calendars](docs/project-review/school.md), check off work locally and ask what’s due tomorrow. |
+| 🍦 **Around town** | [Find a saved place](docs/project-review/location.md), ask “Is it open?” or check the weather before leaving. |
 | 🧭 **Home and quests** | See the next alarm and today's open tasks. Add homework by subject and due date, set timed reminders and check things off as you go. |
 | 🌱 **My moment** | Pick one quest for ten quiet minutes, take a five-minute break or get a single idea for something to do away from the screen. |
 | ⏰ **Alarms and timers** | Choose sounds and snooze limits, link a wake-up to a routine, or just say “Stop” while it rings. Unattended chimes stop after a minute. |
@@ -49,6 +51,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🧩 **Mini App Studio** | Describe an idea to Gemini, inspect the proposed changes, install or undo them and push apps to the Pi. Give a card voice tools, saved state and filtered web lookups. |
 | 🧪 **Silent hardware QA** | Send synthesized speech and taps to the real Pi, capture the screen and virtual speaker output, then replay the run alongside Gemini's assessment. |
 | 🔧 **Optional Auto-Heal** | Let the lab propose a fix on a separate Git branch, redeploy it and repeat a failing scenario within a retry limit. Review the patch yourself. |
+| 🏡 **Google Home for parents** | [Follow the guide](docs/project-review/lights.md) to check plan eligibility, connect Google Home, pick bedroom lights and view thermostat states. |
 | 👪 **Family activity** | Inspect a password-protected daily timeline of commands, replies, taps and outcomes. Compare estimated active time with voice time and trace a surprising answer back to the request. |
 
 > **Before using cloud features with children** · [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) exclude apps directed at or likely to be accessed by under-18s. The age filter controls content only. Keep cloud experiments separate from child use. See [location, provider eligibility and the proposed local alternative](docs/project-review/location.md).
@@ -147,11 +150,11 @@ The [turn policy](pi/bobby_turns.py) and [voice engine](pi/bobby_engine.py) hand
 
 That was an actual transcription from our synthetic speech tests. The scanner uses a local [Pokédex index](pi/hud/pokedex.json) with 1,025 species and 1,351 entries including forms. It tries names, numbers, learned shortcuts, pronunciation aliases and a combination of spelling distance and sound. An uncertain match can offer up to three illustrated choices.
 
-Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayquaza the nickname “rain dragon.” Try it, then use **Forget** and try again. The shortcut lives in that browser. The [scanner guide](docs/project-review/scanner.md) explains the optional Wit.ai vocabulary import, contextual hints and matching benchmark.
+Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayquaza the nickname “rain dragon.” Try it, then use **Forget** and try again. The shortcut lives in that browser. The [scanner guide](docs/project-review/scanner.md) explains Deepgram keyterms, contextual hints and matching benchmark.
 
 ## How the pieces fit
 
-![System map showing Mission Control over SSH and SFTP, the Pi kiosk and Python service, local storage, Wit.ai, Gemini and ElevenLabs](docs/tour/system.png)
+![System map showing Mission Control over SSH and SFTP, the Pi kiosk and Python service, local storage, Deepgram, Gemini and ElevenLabs](docs/tour/system.png)
 
 | Layer | What lives there | Where to start reading |
 | --- | --- | --- |
@@ -159,7 +162,7 @@ Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayqua
 | Pi audio | Local openWakeWord detection, 16 kHz audio processing, command capture, interruption and speech playback | [bobby_engine.py](pi/bobby_engine.py) · [wake model](hey_bobby.onnx) |
 | Pi service | Threaded Python HTTP server on port 8080. The display posts actions and receives state, audio levels and commands over Server-Sent Events. | [bobby_server.py](pi/bobby_server.py) |
 | Bobby Dex | Fullscreen Chromium, six touch pages, alarms, music, sleep stories, morning routines and mini apps | [HUD](pi/hud/) · [scanner](pi/hud/scanner.js) |
-| Cloud | Wit.ai transcribes commands. Gemini handles reasoning and tool requests. ElevenLabs voices replies. Some commands take a local shortcut after transcription. | [Voice engine](pi/bobby_engine.py) · [QA engine](qa-engine.js) |
+| Cloud | Deepgram Flux transcribes streaming commands. Gemini handles reasoning and tool requests. ElevenLabs voices replies. Some commands take a local shortcut after transcription. | [Voice engine](pi/bobby_engine.py) · [QA engine](qa-engine.js) |
 
 Once installed, the Pi runs independently of the laptop. Keep the kiosk open for scheduled alarms. The browser checks the clock, so the Python process can be healthy while the alarm display is closed.
 
@@ -194,7 +197,7 @@ Our desk setup uses a Raspberry Pi 4 Model B, 5 V / 3 A USB-C supply, a 7-inch 1
 
 1. **Connect.** Enable SSH, sign in to the Pi desktop and put both machines on a trusted network. In Mission Control, click the Pi connection control and enter the host, username and SSH credentials.
 2. **Prepare the Pi.** Follow the build guide through the audio and Python environment steps. Mission Control installs dependencies and builds the virtual environment under `~/bobby/venv`.
-3. **Give Bobby a voice.** In the keys step, configure `WIT_AI_TOKEN` (server token), `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`. Select a voice and a model available to your accounts. Sync the code and try the microphone test.
+3. **Give Bobby a voice.** Choose [local speech or Deepgram](docs/project-review/streaming.md). For eligible cloud tests, configure `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`. Select a voice and a model available to your accounts. Sync the code and try the microphone test.
 4. **Teach the wake word.** Upload the included [hey_bobby.onnx](hey_bobby.onnx) in the wake-word step. Test Gemini and speaker playback before launching. These hardware checks can play out loud.
 5. **Launch.** Sync and launch in the build guide. Chromium opens [the local Pi display](http://localhost:8080/) on the Pi. Autostart is optional.
 
@@ -206,7 +209,7 @@ We built this for a family. Before handing it to someone else, explain what the 
 
 - **Family activity.** The display shows **Family log on**. The Pi keeps daily JSON Lines files in `~/bobby/data/activity/` with recognized commands, replies, taps, choices and outcomes. The ledger excludes raw recordings and individual keystrokes. Text can still be sensitive. Files are unencrypted, owner-only, with a 14-day rolling window and an 8 MiB daily threshold.
 - **Review.** Open [Family](http://localhost:4321/activity.html) on the laptop. This feature needs `SSH_HOST`, `SSH_USER` and `SSH_PASSWORD` in the local `.env` and prompts for the Pi password. It reads one day over SSH and locks after five minutes. Time estimates cover everyone using that device. [How they're calculated](docs/project-review/conversations.md)
-- **Cloud calls.** Commands go to Wit.ai by default. The opt-in [Deepgram streaming experiment](docs/project-review/streaming.md) supports saying “Hey Bobby, set a timer for five minutes” in one breath or pausing for the chime. Relevant conversation and app context can go to Gemini. Reply text goes to ElevenLabs. These services may charge for use.
+- **Cloud calls.** Cloud commands stream to Deepgram by default. The [streaming voice engine](docs/project-review/streaming.md) supports saying “Hey Bobby, set a timer for five minutes” in one breath or pausing for the chime. Relevant conversation and app context can go to Gemini. Reply text goes to ElevenLabs. These services may charge for use.
 - **QA evidence.** Test runs can capture the full desktop, sound, logs and app state. Selected evidence goes to the cloud judge. Check recordings and screenshots before sharing. Keep `.env`, `logs/`, `qa-data/`, `studio-data/` and caches out of Git.
 - **Network boundary.** Mission Control binds to laptop loopback. The Pi service listens on the network and provides control endpoints. Keep it on a trusted LAN. Don't forward port 8080 to the internet.
 

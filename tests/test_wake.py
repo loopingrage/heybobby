@@ -53,8 +53,6 @@ class WakeTests(unittest.TestCase):
     def test_quick_capture_skips_chime_and_wav(self):
         self.a.qa_mode = False
         self.a.on_state_change = self.a.record = Mock()
-        self.a._stream_deepgram = Mock(return_value=("Hey Bobby, what time is it?", 1440))
-        self.a._record_from_stream = Mock()
+        self.a._stream_command = Mock(return_value=("Hey Bobby, what time is it?", 1440))
         stream = self.handoff([1100] * 4)
         self.assertEqual(self.a._capture_command(stream, 48000, None), "what time is it?")
-        self.a._record_from_stream.assert_not_called()

@@ -1,6 +1,13 @@
 # “Hey Bobby, where’s the closest ice cream shop?”
 
-**Recommendation for the family build** · Keep the place Bobby lives private. Give the clock a weather lookup and the Pi a local directory of places the family likes. A spoken answer should be possible with no general-purpose model involved. This is a design proposal. The clock already has a weather lookup. The local directory and voice routing are future work.
+**Recommendation for the family build** · Keep the place Bobby lives private. Give the clock a weather lookup and the Pi a local directory of places the family likes. A spoken answer should be possible with no general-purpose model involved. The clock, local directory and voice routes are implemented. A locally hosted general chat model remains future work.
+
+## Set it up
+
+- Under **Settings → Clock weather** choose browser location or a nearby US ZIP. On the Pi, **Locate this Pi over Wi-Fi** offers one explicit [beaconDB](https://beacondb.net/privacy/) lookup using nearby access point identifiers. Bobby excludes locally administered and flagged networks, omits network names and requests no IP fallback. Coverage varies. The result must be within a reported 5 km accuracy radius and is rounded to a tenth of a degree. No family network identifiers were used in development tests.
+- The local clock shares only conditions, temperature, wind and precipitation probability with the voice engine. The engine rejects reports older than 20 minutes. It answers current conditions only.
+- Open **Mission Control → Family → School calendar and nearby places**. Download the fictional example and edit your copy outside Git. Choose a public landmark as the reference and use latitude, longitude in that order. Use unique names and the categories ice cream, library, restaurant, park, store or cafe. Monday is day 0. Use local 24-hour times. Only enter exceptions_checked_through after checking holiday exceptions. After 30 days the engine stops claiming posted hours. Import the JSON with the Pi password. Remove it from Family to clear the list.
+- Answers use a local voice and skip the chat model. A cloud recognizer can still hear the question. For offline input see [speech settings](streaming.md).
 
 ## What the API knows
 
@@ -19,8 +26,8 @@ In this repo, `BobbyAssistant.ask_gemini` in [bobby_engine.py](../../pi/bobby_en
 
 | Question | Data source | What Bobby should do |
 | --- | --- | --- |
-| “Do I need a jacket?” | The clock’s [Open-Meteo forecast](https://open-meteo.com/en/docs) | Read the temperature, wind and chance of rain for the requested time. Fetch the missing forecast fields. Never infer an evening forecast from current conditions. |
-| “Where’s the closest ice cream shop?” | Parent-approved local places with names, categories and map points | Use a parent-selected local landmark as the reference. Rank on the Pi. Say “Of the places we’ve saved, Maple Scoops is closest to the library.” |
+| “Do I need a jacket?” | The clock’s [Open-Meteo forecast](https://open-meteo.com/en/docs) | Read the temperature, wind and chance of rain for the requested time. Only answer for the present hour. Never infer an evening forecast from current conditions. |
+| “Where’s the closest ice cream shop?” | Parent-approved local places with names, categories and map points | Use a parent-selected local landmark as the reference. Rank on the Pi. Say “Of the places we’ve saved, Maple Scoops is closest to our reference point.” |
 | “Is it open?” | The last selected shop, its timezone, published schedule, exceptions and last verification date | Resolve “it” within the current turn. Say “Its posted hours say until eight.” With missing, stale or holiday hours, say “I can’t confirm that today.” |
 | “What about the second one?” | The same ordered results held only for the active conversation | Read that shop’s information without searching again. A touch selection ends voice listening. |
 

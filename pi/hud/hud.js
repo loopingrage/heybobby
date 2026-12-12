@@ -4097,12 +4097,38 @@
     return result.json();
   }
 
+  const onKiosk = location.origin === 'http://localhost:8080';
+  $('wifiOptions').hidden = !onKiosk;
+  function clockRequest(path, body) {
+    return fetch('/api/clock/' + path, {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body), signal:AbortSignal.timeout(14000)}).then(r=>r.json());
+  }
+  $('weatherWifi').onclick = async () => {
+    const version = ++weatherGeneration;
+    $('weatherWifi').disabled = true;
+    $('weatherStatus').textContent = 'Checking nearby Wi-Fi…';
+    try {
+      const data = await clockRequest('wifi',{consent:true});
+      if (version !== weatherGeneration) return;
+      if (!validArea(data.area)) throw Error();
+      setArea(data.area);
+    } catch (_) {
+      if (version === weatherGeneration) $('weatherStatus').textContent = 'No reliable Wi-Fi fix. Try a nearby ZIP.';
+    } finally { $('weatherWifi').disabled = false; }
+  };
+  function shareForecast() {
+    if (!onKiosk) return;
+    const c = report?.current;
+    const forecast = c ? {temp:c.temperature_2m, wind:c.wind_speed_10m,
+      rain:c.precipitation_probability, condition:skyCondition(c.weather_code)[0]} : null;
+    clockRequest('forecast', {forecast}).catch(()=>{});
+  }
   async function refreshWeather() {
     if (!area) return;
     const version = ++weatherGeneration;
     try {
       const data = await weatherJSON('https://api.open-meteo.com/v1/forecast', {
-        latitude: area.latitude, longitude: area.longitude, current:'temperature_2m,weather_code',
+        latitude: area.latitude, longitude: area.longitude, current:'temperature_2m,weather_code,wind_speed_10m,precipitation_probability', wind_speed_unit:'mph',
         temperature_unit:'fahrenheit', daily:'sunrise,sunset', timezone:'auto', timeformat:'unixtime', forecast_days:2
       });
       if (version !== weatherGeneration) return;
@@ -4114,6 +4140,7 @@
       report = null;
       $('weatherStatus').textContent = 'Weather unavailable. Trying again in 15 minutes.';
     }
+    shareForecast();
     paintSky(new Date());
   }
 
@@ -4127,6 +4154,7 @@
       else localStorage.removeItem(areaKey);
     } catch (_) {}
     report = null;
+    shareForecast();
     $('weatherZip').value = '';
     $('weatherStatus').textContent = area ? 'Checking weather…' : 'Off';
     paintSky(new Date());

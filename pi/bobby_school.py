@@ -90,7 +90,8 @@ def view(toggle=None, now=None):
                 label += " at " + time.fromisoformat(row["clock"]).strftime("%-I:%M %p")
             rows.append(dict(row, due=label, done=row["id"] in done))
         return dict(items=rows, updated=updated.strftime("%b %-d, %-I:%M %p"),
-                    stale=now - updated > timedelta(hours=24))
+                    stale=(ROOT / "failed").exists() or now - updated > timedelta(
+                        hours=1 if cache.get("desktop") else 24))
 
 
 def answer(text, now=None):
@@ -106,7 +107,7 @@ def answer(text, now=None):
     except (OSError, ValueError, KeyError, TypeError):
         return "I couldn't read the school calendar."
     if not data:
-        return None
+        return "I don't have a school calendar connected yet."
     first = now.date()
     last = first + timedelta(days=30)
     if "tomorrow" in q:
@@ -129,7 +130,7 @@ def answer(text, now=None):
     subject = re.search(r"\b(math|science|english|history|spanish|art|biology|algebra|geometry)\b", q)
     if subject:
         rows = [x for x in rows if subject[0] in (x["subject"] + " " + x["title"]).lower()]
-    prefix = "My calendar copy is over a day old. " if data["stale"] else ""
+    prefix = "My calendar copy may be out of date. " if data["stale"] else ""
     if not rows:
         return prefix + "I don't see anything matching in the saved school calendar. Check Classroom to be sure."
     result = ". ".join(f"{x['subject']}, {x['title']}, {x['due']}" for x in rows[:3])
@@ -191,6 +192,8 @@ def imported(paths):
 
 
 def refresh(paths, all_events=False):
+    if (ROOT / "sources.json").exists():
+        raise ValueError("Disconnect automatic sync before importing")
     if not paths:
         raise ValueError
     updated = datetime.fromtimestamp(max(path.stat().st_mtime for path in paths), ZONE)
@@ -209,7 +212,7 @@ def main():
     parser.add_argument("--all-events", action="store_true", help="Include non-assignment one-off calendar events")
     args = parser.parse_args()
     if args.forget:
-        for name in ("agenda.json", "done.json"):
+        for name in ("sources.json", "agenda.json", "done.json", "failed"):
             (ROOT / name).unlink(missing_ok=True)
         print("Local school cache cleared.")
         return

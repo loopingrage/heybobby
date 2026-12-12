@@ -4,6 +4,20 @@ The bedside experience should be boring in the best way. Myles says the whole se
 
 **Recommendation** · Let a parent pair this Bobby Dex with a fixed list of bedroom lights. Keep the existing Google speaker working. Start with the bulb, switch or bridge already in the room. This is a design and research note. No accounts or lights have been connected.
 
+## Parent setup in Mission Control
+
+Open **Google Home** in the top bar. The guide checks what to look for in [Google One benefits](https://support.google.com/googlehome/answer/14674938), then links directly to project creation, Home API, consent, test users and the OAuth Web client. Use the exact displayed callback. Download the client JSON and choose it in step 4. Sign in through Google’s window. Never share the JSON or commit it. Keep this workspace on a trusted parent laptop. Credentials are files restricted to the OS user in ~/.config/bobby-parent. The passphrase gates web access and does not encrypt these files.
+
+Choose your home, review the list and check the physical switches before saving individual lights. A parent can explicitly test on or off after confirmation. Home state reads can include climate. No thermostat writes, general-purpose tools or child-facing cloud controls are exposed. Commands require a fresh device match and a matching selection. Test-mode consent expires after seven days. Use **Manage access** to disconnect and revoke the grant at Google. The guide has been tested with fictional homes. Real access requires a parent account and eligible subscription.
+
+For a [Lutron Caséta Smart Hub](https://www.home-assistant.io/integrations/lutron_caseta/), the local integration can operate alongside Google Home. Use the hub’s authorized physical pairing process. A separate local integration for the bedside voice command remains future work. The parent workspace does not grant the Pi arbitrary Google access.
+
+## Does Bobby need MCP?
+
+No for local Caséta. [pylutron-caseta](https://pypi.org/project/pylutron-caseta/) can communicate with a paired Smart Hub directly in Python. A small local function could take an explicit power state, look up only the bedroom IDs, and check their state. No separate command-line process, language model or paid Google plan is necessary for that path.
+
+The parent Google Home page calls Google’s hosted service over HTTPS directly. You do not host an MCP daemon. Wrapping the mobile SDK would require an Android or iOS app acting as a bridge. Google’s [HomeGraph REST methods](https://developers.home.google.com/reference/home-graph/rest) serve cloud integration providers and have no command for toggling an arbitrary device already linked by another vendor. For a [supported Nest thermostat](https://developers.google.com/nest/device-access/supported-devices), the [Smart Device Management REST API](https://developers.google.com/nest/device-access/reference/rest) is a separate option. It does not cover Lutron switches.
+
 ## Which connection will work?
 
 Check the manufacturer, model and bridge in the Google Home app or the light’s own app. The existing speaker proves Google can reach the light. The model tells us which other controllers can reach it.

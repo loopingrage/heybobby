@@ -15,7 +15,7 @@ Bobby used to stop the mic at detection, flush the model, pause playback and pla
 1. The Pi runs openWakeWord locally. In continuous mode a rolling queue holds three original-rate blocks in memory, 240 ms including the trigger. No idle websocket. No on-disk recording.
 2. On wake, pause media, light the halo and keep reading for 320 ms. Ignore the first block when checking for a trailing vowel. Two of the remaining three blocks above 420 RMS count as continuing speech. Replay the queue once into the same live input, without a chime. That short overlap can include the tail of the wake phrase or nearby sound and is **sent to the selected provider**. Strip an initial “Hey Bobby” or “Bobby” only from this path.
 3. With a pause, discard the queue, play the chime and resume cleanly. Tapping the mic still uses a cue. Voice follow-ups keep the softer cue, local onset gate and short answer window. Quiet follow-ups open no connection. A touch interruption, microphone mute or superseding turn invalidates the result.
-4. [Deepgram Flux](https://developers.deepgram.com/docs/flux/quickstart) receives 80 ms chunks of raw mono 16 kHz linear16 audio over TLS. The scanner can supply up to 20 public species terms. Only a final EndOfTurn can produce a command. Interim guesses never run tools. The 12-second capture limit drops unfinished requests. No automatic re-upload to Wit on error. The separate alarm-only bare stop path still uses Wit.
+4. [Deepgram Flux](https://developers.deepgram.com/docs/flux/quickstart) receives 80 ms chunks of raw mono 16 kHz linear16 audio over TLS. The scanner can supply up to 20 public species terms. Only a final EndOfTurn can produce a command. Interim guesses never run tools. The 12-second capture limit drops unfinished requests. Ring-only stop checks and the Studio WAV simulator use Deepgram Nova-3. The Pi sends raw PCM during a ring. No cloud retry goes to another provider.
 5. The activity ledger records capture mode, provider and transcript under the existing turn. Duration counts captured blocks and excludes waiting for a follow-up to begin. The URL requests model improvement opt-out. This still sends audio to a cloud service.
 
 The onset and continuation checks are heuristics. Background TV, a sustained last syllable, a quiet voice, or a very short command can fool them. This implementation has no acoustic echo canceller. Speech that begins during the chime can still be missed. Try different distances and real pauses before changing the default.
@@ -39,7 +39,7 @@ A separate replay through the installed Hey Bobby ONNX model selected the cue fo
 
 ## Run it again
 
-Use the Pi Python environment with websockets 14 or newer. The paired benchmark uses both API keys and prints transcripts. Supply only synthetic clips. On macOS, generate fixtures with the following commands and copy the WAVs into an isolated test directory.
+Use the Pi Python environment with websockets 14 or newer. The benchmark now uses only the selected provider and prints synthetic transcripts. The older comparison above is historical. Supply only synthetic clips. On macOS, generate fixtures with the following commands and copy the WAVs into an isolated test directory.
 
 ```sh
 say --file-format=WAVE --data-format=LEI16@16000 -o timer.wav 'Hey Bobby set a timer for five minutes'
@@ -59,6 +59,10 @@ PYTHONPATH=pi ~/bobby/venv/bin/python -m unittest discover -s tests
 BOBBY_STT_PROVIDER=deepgram ~/bobby/venv/bin/python scripts/bench-flux.py --wake wake.wav timer.wav
 ```
 
-For a live trial, set BOBBY_STT_PROVIDER=deepgram and DEEPGRAM_API_KEY in the Pi service environment and restart Bobby. Mission Control syncs the code but deliberately leaves the experimental key out of the browser vault and generated Pi .env. A full code sync replaces ~/bobby/.env. Process environment settings take precedence. Keep WIT_AI_TOKEN for ringing alarms. BOBBY_CONTINUOUS_WAKE=0 forces the old chime behavior with Flux. BOBBY_CONTINUOUS_WAKE=1 can also test the handoff independently with Wit. Remove both overrides and restart to restore Wit and the always-chime flow.
+## Choose a voice path
+
+Deepgram Flux is the default for eligible cloud testing. In Mission Control step 8, paste a Deepgram key once and choose Save privately on laptop and Pi. The Pi reads DEEPGRAM_API_KEY from ~/.config/heybobby/deepgram.env, ~/.config/heybobby/speech.env (owner-only) or the service environment. Set BOBBY_CONTINUOUS_WAKE=0 to always chime. The laptop simulator uses the key in its local .env. The Pi does not need a legacy speech token.
+
+For offline family commands, install vosk in the Pi venv, unpack the [small US English model](https://alphacephei.com/vosk/models) into ~/bobby/models/vosk-model-small-en-us-0.15, install espeak-ng and set BOBBY_STT_PROVIDER=local in speech.env. Restart the engine after a provider change. This disables Gemini in the Pi assistant and uses offline speech input and output. School, weather, places, scanner and built-in instant controls work without a general chat model. Unsupported questions get a local reply. Other features such as music search and weather still require their own network services. The laptop simulator is a separate cloud test surface.
 
 In a fresh QA Lab the optional **Quick command in one breath** scenario pairs with **Wake Word, Chime & HomePod Halo**. Existing saved scenario lists are left untouched. To try the quick path there, use a single speak step containing the entire phrase and check for exactly one answer and no overlapping chime.

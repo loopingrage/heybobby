@@ -1,4 +1,4 @@
-"""Replay synthetic 16 kHz mono WAV fixtures in real time. Sends audio to both APIs."""
+"""Replay synthetic 16 kHz mono WAV fixtures in real time. Uses the selected speech backend."""
 from collections import deque
 import os
 import sys
@@ -73,19 +73,12 @@ def compare(path, wake=False):
         follow.mode = "choose"
     if follow or Path(path).stem in ("Charizard", "Rayquaza"):
         assistant.tool_broker.update_state(SCANNER_ID, {"visible": True, "pokedexId": 25})
-    for provider in ("deepgram", "wit"):
-        assistant.turn = Turn(True)
-        stream = Replay(audio)
-        try:
-            if provider == "wit":
-                data = assistant._record_from_stream(stream, TARGET_RATE, follow=follow)
-                result = assistant.transcribe_wit(data) if data else ""
-            else:
-                result, _ = assistant._stream_deepgram(stream, TARGET_RATE, follow)
-            delay = round(1000 * (time.monotonic() - stream.start - end))
-            print(Path(path).stem, provider, delay, "ms", repr(result), flush=True)
-        except Exception as exc:
-            print(provider, str(exc) if type(exc) is RuntimeError else type(exc).__name__, flush=True)
+    assistant.turn = Turn(True)
+    assistant.record = lambda *args, **kwargs: None
+    stream = Replay(audio)
+    result, _ = assistant._stream_command(stream, TARGET_RATE, follow)
+    delay = round(1000 * (time.monotonic() - stream.start - end))
+    print(Path(path).stem, delay, "ms", repr(result), flush=True)
 
 
 if __name__ == "__main__":

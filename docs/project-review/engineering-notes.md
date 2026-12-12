@@ -40,7 +40,7 @@ Try these cases in both paths with two fictional facts, “I like blue hats” (
 
 Return a result from the store before confirming. Check after reload. Don't read a list of personal facts aloud by default. Explain that removing a saved fact affects that store. Recent conversation, Studio sessions, and any provider-side copies have separate lifetimes. Test with fictional data.
 
-The Pi prompt includes a birthday and computed age, even in the off branch. I'd compute age locally and send only the age guidance needed for the task. Show Myles a simple data map together — microphone audio to Wit.ai in the documented voice flow, transcript and selected context to Gemini, reply text to ElevenLabs. Review what actually leaves each mode before promising privacy. Keep raw family conversations out of reusable QA fixtures.
+The Pi prompt includes a birthday and computed age, even in the off branch. I'd compute age locally and send only the age guidance needed for the task. Show Myles a simple data map together — microphone audio to Deepgram in the documented voice flow, transcript and selected context to Gemini, reply text to ElevenLabs. Review what actually leaves each mode before promising privacy. Keep raw family conversations out of reusable QA fixtures.
 
 ## What belongs to the platform?
 

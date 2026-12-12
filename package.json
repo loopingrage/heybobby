@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test tests/*.test.js",
-    "test:ui": "node tests/browser.js"
+    "test:ui": "node tests/browser.js && node tests/school-browser.js && node tests/home-browser.js"
   },
   "dependencies": {
     "express": "^4.21.2",

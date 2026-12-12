@@ -19,6 +19,7 @@
       <button id="deckTopBtn" type="button">Build guide</button>
       <button id="studioTopBtn" type="button">Studio</button>
       <button type="button" onclick="location.href='/activity.html'">Family</button>
+      <button type="button" onclick="location.href='/home.html'">Google Home</button>
       <button id="qaLabTopBtn" type="button">QA Lab</button>
     </nav>
 
@@ -90,7 +91,7 @@
         <button class="step-btn" data-slide="6" type="button"><span class="step-num">6</span><div><div class="step-name">Sound &amp; Drivers</div><div class="step-time">~8 min • Mic &amp; Speakers</div></div></button>
         <button class="step-btn" data-slide="7" type="button"><span class="step-num">7</span><div><div class="step-name">Python Toolkit</div><div class="step-time">~8 min • AI Libraries</div></div></button>
         <button class="step-btn" data-slide="8" type="button"><span class="step-num">8</span><div><div class="step-name">Cloud Keys Vault</div><div class="step-time">~6 min • APIs &amp; .env</div></div></button>
-        <button class="step-btn" data-slide="9" type="button"><span class="step-num">9</span><div><div class="step-name">Bobby's Ears</div><div class="step-time">~8 min • Wit.ai STT</div></div></button>
+        <button class="step-btn" data-slide="9" type="button"><span class="step-num">9</span><div><div class="step-name">Bobby's Ears</div><div class="step-time">~8 min • Deepgram STT</div></div></button>
         <button class="step-btn" data-slide="10" type="button"><span class="step-num">10</span><div><div class="step-name">"Hey Bobby"</div><div class="step-time">~8 min • Wake Word</div></div></button>
         <button class="step-btn" data-slide="11" type="button"><span class="step-num">11</span><div><div class="step-name">Bobby's Brain</div><div class="step-time">~7 min • Gemini LLM</div></div></button>
         <button class="step-btn" data-slide="12" type="button"><span class="step-num">12</span><div><div class="step-name">Launch BOBBY-DEX</div><div class="step-time">~8 min • 7" Screen!</div></div></button>
@@ -498,7 +499,7 @@
                 </g>
                 <text x="121" y="96" text-anchor="middle" fill="#fff" font-size="14" font-family="Space Grotesk, sans-serif" font-weight="800">Wi-Fi &amp; Cloud AI</text>
                 <text x="121" y="114" text-anchor="middle" fill="#d8b4fe" font-size="10.5" font-family="JetBrains Mono, monospace">Laptop SSH + Cloud</text>
-                <text x="121" y="131" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="Inter, sans-serif">Wit.ai • Gemini • ElevenLabs</text>
+                <text x="121" y="131" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="Inter, sans-serif">Deepgram • Gemini • ElevenLabs</text>
               </g>
 
               <!-- ===== NODE 2 (BOTTOM-LEFT): WALL POWER ===== -->
@@ -590,7 +591,7 @@
 
           <div class="pipeline-grid" id="pipelineGrid">
             <div class="pipe-node selected" data-stage="0" style="--node-color: #22d3ee;"><div class="pipe-step">STAGE 1</div><div class="pipe-icon">👂</div><div class="pipe-title">Wake Word</div><div class="pipe-sub">Offline on Pi</div></div>
-            <div class="pipe-node" data-stage="1" style="--node-color: #10b981;"><div class="pipe-step">STAGE 2</div><div class="pipe-icon">🎙️</div><div class="pipe-title">Wit.ai Ears</div><div class="pipe-sub">Voice → Text</div></div>
+            <div class="pipe-node" data-stage="1" style="--node-color: #10b981;"><div class="pipe-step">STAGE 2</div><div class="pipe-icon">🎙️</div><div class="pipe-title">Deepgram Ears</div><div class="pipe-sub">Voice → Text</div></div>
             <div class="pipe-node" data-stage="2" style="--node-color: #f59e0b;"><div class="pipe-step">STAGE 3</div><div class="pipe-icon">🧠</div><div class="pipe-title">Gemini Brain</div><div class="pipe-sub">Thinks &amp; Plans</div></div>
             <div class="pipe-node" data-stage="3" style="--node-color: #a855f7;"><div class="pipe-step">STAGE 4</div><div class="pipe-icon">🗣️</div><div class="pipe-title">ElevenLabs</div><div class="pipe-sub">Silly Voice</div></div>
             <div class="pipe-node" data-stage="4" style="--node-color: #f43f5e;"><div class="pipe-step">STAGE 5</div><div class="pipe-icon">📟</div><div class="pipe-title">BOBBY-DEX</div><div class="pipe-sub">Summary Card</div></div>
@@ -757,7 +758,7 @@
           <div class="info-card" style="--card-accent: #f59e0b;">
             <div class="info-card-top"><div class="card-icon-badge">✨</div><button class="speak-btn" data-speak-target="card" type="button">🔊</button></div>
             <h3>google-genai &amp; requests</h3>
-            <p class="info-card-text" data-narrate-text>Connects Bobby securely over the internet to Gemini's reasoning brain, Wit.ai's speech recognizer, and ElevenLabs voices.</p>
+            <p class="info-card-text" data-narrate-text>Connects Bobby securely over the internet to Gemini's reasoning brain, Deepgram's speech recognizer, and ElevenLabs voices.</p>
           </div>
         </div>
 
@@ -807,8 +808,10 @@
               <input id="geminiModelCustom" type="text" placeholder="Custom Gemini model ID" style="margin-top:8px; display:none;" />
             </div>
             <div class="field">
-              <label for="witToken"><span>Wit.ai Server Access Token</span><a href="https://wit.ai/apps" target="_blank" style="color:var(--cyan);">Wit.ai ↗</a></label>
-              <input id="witToken" type="password" placeholder="Wit.ai Server Token" />
+              <label for="speechKey">Deepgram · eligible adult testing <a href="https://console.deepgram.com/" target="_blank" rel="noopener">Keys ↗</a></label>
+              <input id="speechKey" type="password" autocomplete="off" placeholder="Enter once to provision this Pi" />
+              <button id="speechProvision" type="button" class="btn btn-ghost btn-sm">Save privately on laptop and Pi</button>
+              <small id="speechNotice" role="status">Leave blank if already installed. Restart Bobby after changes.</small>
             </div>
             <div class="field">
               <label for="elevenKey"><span>ElevenLabs API Key (also powers this deck's narrator!)</span><a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" style="color:var(--cyan);">Keys ↗</a></label>
@@ -826,13 +829,15 @@
 
           <div class="btn-row" style="margin-top:18px; align-items:center;">
             <button class="btn btn-emerald" data-deploy="code" type="button">💾 Save Keys &amp; Sync Code to Pi</button>
+            <button class="btn btn-ghost" data-deploy="school-tools" type="button">Install school calendar tools</button>
+            <small>Sync code first. Then install the tools and open School Calendar Setup on the Pi desktop. Link only school-approved calendars.</small>
             <span id="localVaultBadge" style="font-size:0.78rem; color:var(--text-dim); margin-left:6px;">🔒 Local .env vault ready (gitignored)</span>
           </div>
         </div>
       </section>
 
       <!-- ===================================================== -->
-      <!-- SLIDE 9: GIVING BOBBY EARS (WIT.AI SPEECH-TO-TEXT)    -->
+      <!-- SLIDE 9: GIVING BOBBY EARS (DEEPGRAM SPEECH-TO-TEXT)    -->
       <!-- ===================================================== -->
       <section class="slide" data-index="9">
         <div class="slide-hero">
@@ -849,7 +854,7 @@
         <div class="intro-narration" data-intro-box>
           <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
           <div class="intro-text" data-narrate-text>
-            Language models like Gemini read text—not raw audio waves! So as soon as you finish speaking, Bobby detects the brief pause of silence, packages your voice into a WAV audio clip, and sends it to Wit.ai to turn sound into English words.
+            Deepgram Flux hears short chunks as you speak and decides when your turn is complete. Only the final text can trigger an action. Use synthetic or eligible adult speech for cloud tests.
           </div>
         </div>
 
@@ -862,8 +867,8 @@
 
           <div class="action-card" style="margin-bottom:0;">
             <h3>Hands-On: Talk to Your Pi Right Now!</h3>
-            <p>Click the button below, wait for the prompt in the log drawer, and say a full sentence near your Pi's USB mic. Watch Wit.ai decode your exact words live!</p>
-            <button class="btn btn-emerald" data-deploy="test-wit" type="button">🎙️ Test Wit.ai Live on Pi (4s Speak)</button>
+            <p>Click the button below, wait for the prompt in the log drawer, and say a full sentence near your Pi's USB mic. Watch Deepgram decode your exact words live!</p>
+            <button class="btn btn-emerald" data-deploy="test-deepgram" type="button">🎙️ Test Deepgram Live on Pi (one turn)</button>
           </div>
         </div>
       </section>
@@ -1420,7 +1425,7 @@
       <div class="cert-sub">THIS CERTIFIES THAT</div>
       <h2 class="cert-names">MYLES &amp; PAPA</h2>
       <p class="cert-desc">
-        Successfully wired, coded, trained, and launched <strong>Project BOBBY</strong> — a real Raspberry Pi 4 AI Voice Assistant with offline wake word detection, Wit.ai speech ears, Google Gemini Mini-MCP intelligence, ElevenLabs custom voices, and <strong>BOBBY-DEX OS</strong>!
+        Successfully wired, coded, trained, and launched <strong>Project BOBBY</strong> — a real Raspberry Pi 4 AI Voice Assistant with offline wake word detection, Deepgram speech ears, Google Gemini Mini-MCP intelligence, ElevenLabs custom voices, and <strong>BOBBY-DEX OS</strong>!
       </p>
       <div class="cert-chips">
         <span>🔌 Raspberry Pi 4</span>
