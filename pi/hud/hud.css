@@ -2998,17 +2998,27 @@ button:focus-visible,[role=button]:focus-visible,input:focus-visible,select:focu
 #choiceActions button:last-child {color:var(--accent-2)}
 .night-mode .clock-actions button,.night-mode .live-pills .ambient-pill {background:var(--surface);color:var(--text)}
 
-/* Four palettes follow local time. Bedside mode always wins. */
-[data-sky=moon] #dusk stop:nth-child(2) {stop-color:#203355}
-[data-sky=moon] #dusk stop:nth-child(3) {stop-color:#645988}
-[data-sky=moon] #dusk stop:nth-child(4) {stop-color:#c78586}
-[data-sky=moon] .lookout circle[r="46"] {fill:#ffefd0}
-[data-sky=day] #dusk stop:nth-child(2) {stop-color:#27617c}
-[data-sky=day] #dusk stop:nth-child(3) {stop-color:#75b9c3}
-[data-sky=day] #dusk stop:nth-child(4) {stop-color:#ffe3ac}
-[data-sky=sunrise] #dusk stop:nth-child(2) {stop-color:#4c4869}
-[data-sky=sunrise] #dusk stop:nth-child(3) {stop-color:#e08679}
-#lookoutBtn {position:absolute;left:76%;top:54%;width:15%;height:20%;background:none;border:0;border-radius:12px;cursor:pointer}
+/* The lookout follows local daylight. Bedside mode still wins. */
+#clockWeather {margin-left:auto;text-transform:none;letter-spacing:0;font:500 14px var(--font-body);white-space:nowrap}
+#clockWeather:not(:empty)::after {content:"Open-Meteo";display:block;position:absolute;right:28px;font-size:10px;opacity:.85}
+#weatherSettings > * + * {margin-top:12px}
+#weatherSettings summary {cursor:pointer}
+#weatherZip,#weatherKeys button {background:var(--surface);border:1px solid var(--border-bright);border-radius:12px;min-height:42px;color:var(--text);font:500 16px var(--font-body)}
+#weatherZip {padding:0 12px;width:54%}
+#weatherKeys {display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px}
+#weatherKeys button:last-child {grid-column:span 2}
+.sky-moving #orb,.sky-moving #reflection {transition:transform 60s linear}
+@media(prefers-reduced-motion:no-preference) {
+  #clouds {animation:drift 45s ease-in-out infinite alternate}
+  #precipitation[fill="url(#showers)"] {animation:fall 1s linear infinite}
+  #precipitation[fill="url(#flurries)"] {animation:fall 6s linear infinite}
+}
+@media(prefers-reduced-motion:reduce) {
+  #orb,#reflection {transition:none}
+}
+@keyframes drift {from{transform:translateX(-12px)}to{transform:translateX(10px)}}
+@keyframes fall {to{transform:translateY(64px)}}
+#lookoutBtn {touch-action:manipulation;position:absolute;left:76%;top:54%;width:15%;height:20%;background:none;border:0;border-radius:12px;cursor:pointer}
 #lookoutBtn:hover {background:#ffffff0a}
 .night-mode #lookoutBtn,.clock-card:has(.card-mods-slot:not(:empty)) #lookoutBtn {display:none}
 #choiceSheet:has(.stamp-studio) {width:min(760px,95vw);max-height:97vh;padding:22px 34px}

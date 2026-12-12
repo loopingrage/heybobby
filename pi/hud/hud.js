@@ -6,6 +6,7 @@
   function observeControls(send) {
     for (const type of ['click','change','submit']) document.addEventListener(type, e => {
       if (!e.isTrusted) return;
+      if (e.target.closest('#weatherKeys')) return send({event:'tap', control:'weatherKey'});
       const el = e.target.closest('#cornerBrand,#talkCard,button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
       const id = el.id || el.dataset.control || (el.dataset.poke && 'chip-'+el.dataset.poke) || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
       send({ event:type==='click'?'tap':type, input:e.pointerType || (type==='click' && e.detail ? 'pointer':'controls'),
@@ -4024,6 +4025,154 @@
 
   setTimeout(refreshSleepCacheStatus, 400);
 
+  // The lookout works offline. A saved, coarse area opts this device into weather.
+  const areaKey = 'bobby_clock_area';
+  let area = null;
+  let report = null;
+  let weatherGeneration = 0;
+  const validArea = a => a && Number.isFinite(a.latitude) && Math.abs(a.latitude) <= 90 &&
+    Number.isFinite(a.longitude) && Math.abs(a.longitude) <= 180;
+  try {
+    const saved = JSON.parse(localStorage.getItem(areaKey));
+    if (validArea(saved)) area = saved;
+  } catch (_) {}
+
+  function skyCondition(code) {
+    if (code === 0) return ['Clear', 0];
+    if (code === 1) return ['Mostly clear', .12];
+    if (code === 2) return ['Partly cloudy', .36];
+    if (code === 3) return ['Overcast', .85];
+    if ([45,48].includes(code)) return ['Fog', .8, 'mist'];
+    if ([71,73,75,77,85,86].includes(code)) return ['Snow', .8, 'flurries'];
+    if (code >= 95) return ['Thunderstorms', 1, 'showers'];
+    if (code >= 51 && code <= 82) return [code < 60 ? 'Drizzle' : 'Rain', .85, 'showers'];
+    return ['', 0];
+  }
+
+  function paintSky(now) {
+    const card = $('homeClockCard');
+    const minutes = now.getHours()*60 + now.getMinutes();
+    const localMinutes = t => new Date(t*1000).getHours()*60 + new Date(t*1000).getMinutes();
+    const today = report?.daily?.sunrise?.findIndex(t => t && new Date(t*1000).toDateString() === now.toDateString());
+    const rise = today >= 0 ? localMinutes(report.daily.sunrise[today]) : 360;
+    const set = today >= 0 && report.daily.sunset?.[today] ? localMinutes(report.daily.sunset[today]) : 1080;
+    const day = minutes >= rise && minutes < set;
+    const phase = day ? (minutes-rise)/(set-rise) : ((minutes-set+1440)%1440)/(1440-set+rise);
+    const altitude = Math.sin(Math.PI*phase);
+    const distance = Math.min(Math.abs(minutes-rise), Math.abs(minutes-set));
+    const light = Math.min(1, Math.max(0, (distance-32)/70));
+    const [label, cover, effect] = skyCondition(report?.current.weather_code);
+    const period = day ? 'day' : 'moon';
+    card.classList.toggle('sky-moving', card.dataset.sky === period && distance > 1);
+    card.dataset.sky = period;
+    const x = 374 + phase*50;
+    $('orb').style.transform = 'translate('+ x +'px,'+(307-199*altitude)+'px)';
+    $('reflection').style.transform = 'translateX('+(x-378)+'px)';
+    $('reflection').style.opacity = (1-cover)*.68;
+    $('sun').style.display = day ? '' : 'none';
+    $('moon').style.display = day ? 'none' : '';
+    $('stars').style.opacity = day ? 0 : Math.min(1,distance/50)*(1-cover);
+    $('orb').style.opacity = (1-cover*.87)*Math.min(1,distance/12);
+    $('overcast').style.opacity = cover;
+    $('mist').style.opacity = effect === 'mist' ? '.28' : '0';
+    $('precipitation').setAttribute('fill', effect && effect !== 'mist' ? 'url(#'+effect+')' : 'none');
+    const dusk = ['#14283c','#29506a','#cb847a','#ffbc80','#966773','#455572','#214459','#548392'];
+    const palette = day
+      ? ['#16557e','#46aade','#98daee','#ffedc1','#78aaba','#47869b','#246977','#64bacc']
+      : ['#0c172c','#192d51','#454876','#886d96','#4a4666','#303c60','#1a3048','#3a5881'];
+    const layers = document.querySelectorAll('#dusk stop,.lookout > .ridge');
+    [...layers, document.querySelector('#lake stop')].forEach((el,i) => {
+      const color = 'color-mix(in srgb,' + palette[i] + ' ' + light*100 + '%,' + dusk[i] + ')';
+      el.style[el.tagName === 'stop' ? 'stopColor' : 'fill'] =
+        'color-mix(in srgb,'+color+','+(day ? '#728693' : '#374357')+' '+cover*65+'%)';
+    });
+    $('clockWeather').textContent = report ? Math.round(report.current.temperature_2m)+'°F  '+label : '';
+  }
+
+  async function weatherJSON(endpoint, params) {
+    const result = await fetch(endpoint + '?' + new URLSearchParams(params), {
+      signal:AbortSignal.timeout(9000), referrerPolicy:'no-referrer', credentials:'omit', cache:'no-store'
+    });
+    if (!result.ok) throw Error('Weather unavailable');
+    return result.json();
+  }
+
+  async function refreshWeather() {
+    if (!area) return;
+    const version = ++weatherGeneration;
+    try {
+      const data = await weatherJSON('https://api.open-meteo.com/v1/forecast', {
+        latitude: area.latitude, longitude: area.longitude, current:'temperature_2m,weather_code',
+        temperature_unit:'fahrenheit', daily:'sunrise,sunset', timezone:'auto', timeformat:'unixtime', forecast_days:2
+      });
+      if (version !== weatherGeneration) return;
+      if (!Number.isFinite(data.current?.temperature_2m) || !Number.isInteger(data.current.weather_code)) throw Error();
+      report = data;
+      $('weatherStatus').textContent = 'On · Updated ' + new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+    } catch (_) {
+      if (version !== weatherGeneration) return;
+      report = null;
+      $('weatherStatus').textContent = 'Weather unavailable. Trying again in 15 minutes.';
+    }
+    paintSky(new Date());
+  }
+
+  function setArea(coords) {
+    weatherGeneration++;
+    area = validArea(coords) ? {
+      latitude: Math.round(coords.latitude*10)/10, longitude: Math.round(coords.longitude*10)/10
+    } : null;
+    try {
+      if (area) localStorage.setItem(areaKey, JSON.stringify(area));
+      else localStorage.removeItem(areaKey);
+    } catch (_) {}
+    report = null;
+    $('weatherZip').value = '';
+    $('weatherStatus').textContent = area ? 'Checking weather…' : 'Off';
+    paintSky(new Date());
+    refreshWeather();
+  }
+
+  $('weatherForget').onclick = () => setArea(null);
+  $('weatherLocate').onclick = () => {
+    const version = ++weatherGeneration;
+    const fail = () => {
+      if (version === weatherGeneration) $('weatherStatus').textContent = 'Location unavailable. Try a nearby US ZIP code.';
+    };
+    if (!navigator.geolocation) return fail();
+    $('weatherStatus').textContent = 'Finding your area…';
+    navigator.geolocation.getCurrentPosition(pos => {
+      if (version === weatherGeneration) setArea(pos.coords);
+    }, fail, {enableHighAccuracy:false, timeout:10000});
+  };
+  for (const digit of '1234567890⌫') {
+    const button = document.createElement('button');
+    button.textContent = digit;
+    button.type = 'button';
+    button.onclick = () => {
+      const field = $('weatherZip');
+      field.value = digit === '⌫' ? field.value.slice(0,-1) : (field.value+digit).slice(0,5);
+    };
+    $('weatherKeys').append(button);
+  }
+  $('weatherSearch').onsubmit = async event => {
+    event.preventDefault();
+    const version = ++weatherGeneration;
+    $('weatherStatus').textContent = 'Finding your area…';
+    try {
+      const data = await weatherJSON('https://geocoding-api.open-meteo.com/v1/search', {
+        name:$('weatherZip').value, count:1, countryCode:'US'
+      });
+      if (version !== weatherGeneration) return;
+      if (!validArea(data.results?.[0])) throw Error();
+      setArea(data.results[0]);
+    } catch (_) {
+      if (version === weatherGeneration) $('weatherStatus').textContent = 'Could not look up that ZIP. Try again.';
+    }
+  };
+  refreshWeather();
+  setInterval(refreshWeather, 15*60*1000);
+
   const clockTickListeners = new Set();
   let lastClockMin = -1;
   let lastClockHour = -1;
@@ -4038,9 +4187,7 @@
     const mm = String(min).padStart(2, '0');
     const h12 = h % 12 || 12;
 
-    if (h !== lastClockHour) {
-      $('homeClockCard').dataset.sky = h < 6 || h >= 21 ? 'moon' : h < 10 ? 'sunrise' : h < 17 ? 'day' : 'sunset';
-    }
+    if (h !== lastClockHour || min !== lastClockMin) paintSky(now);
     $('heroTime').textContent = `${h12}:${mm}`;
     $('heroAmPm').textContent = ampm;
     $('heroDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
@@ -5247,6 +5394,7 @@
 
   function factoryResetSimulator() {
     if (!IS_PREVIEW) return;
+    setArea(null);
     closeChoice();
     endQuietTime();
     stopBobbyMedia();

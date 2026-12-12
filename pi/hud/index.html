@@ -81,6 +81,15 @@
               <linearGradient id="lake" x2="0" y2="1">
                 <stop stop-color="#548392"/><stop offset=".7" stop-color="#132d39"/>
               </linearGradient>
+              <linearGradient id="shade">
+                <stop stop-color="#0d253b" stop-opacity=".54"/><stop offset=".78" stop-color="#102741" stop-opacity="0"/>
+              </linearGradient>
+              <pattern id="showers" width="48" height="64" patternUnits="userSpaceOnUse">
+                <path stroke="#d7f5ff" stroke-width="1.4" d="M12 3l-3 9m26 13-3 9M18 43l-3 10"/>
+              </pattern>
+              <pattern id="flurries" width="48" height="64" patternUnits="userSpaceOnUse" fill="#fcffff">
+                <circle cx="7" cy="10" r="1.5"/><circle cx="25" cy="30" r="2"/><circle cx="36" cy="52" r="1.4"/>
+              </pattern>
               <path id="fir" d="M0 0l-5 12h2l-5 10h3l-6 11h9v5h4v-5h9l-6-11h3L3 12h2Z"/>
               <g id="grove">
                 <use href="#fir" transform="translate(0 9) scale(.8)"/><use href="#fir" x="13"/>
@@ -88,18 +97,27 @@
               </g>
             </defs>
             <path fill="url(#dusk)" d="M0 0h540v470H0z"/>
-            <g fill="#fff8e1">
-              <circle cx="396" cy="66" r="1.5"/><circle cx="368" cy="97" r="1"/>
+            <g id="stars" fill="#fff8e1">
+              <circle cx="326" cy="66" r="1.5"/><circle cx="368" cy="97" r="1"/>
               <circle cx="496" cy="124" r="1.4"/><circle cx="285" cy="36" r="1"/>
-              <path d="M457 40l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
-              <circle cx="404" cy="253" r="62" opacity=".1"/><circle cx="404" cy="253" r="46" fill="#ffe1a5"/>
-              <path opacity=".4" d="M269 249h109l-36-4-11-4-9 3-18-1zm153-38h118v-11l-21 4-38-2-11 5z"/>
+              <circle cx="164" cy="225" r="1"/><circle cx="300" cy="211" r="1.3"/>
+              <path d="M483 68l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
             </g>
-            <path fill="#966773" d="M0 246l56 10 40-20 60 31 50-7 36 14 53-30 17 8 13-3 48 32 38-11 33 7 96-58v119H0Z"/>
-            <path fill="#455572" d="M0 222l89 47 31-5 78 23 49-7 86 18 73-14 62-31 72-5v115H0Z"/>
-            <path fill="#214459" d="M0 254l54 20 35 6 43 12 84 7 82 16 105-18 70-4 67-33v86H0Z"/>
+            <g id="orb" fill="#fff4c1">
+              <circle r="66" opacity=".12"/><circle r="52" opacity=".18"/>
+              <circle id="sun" r="39"/>
+              <path id="moon" fill="#ffefd0" d="M12-36A38 38 0 1 0 37 16A33 33 0 0 1 12-36"/>
+            </g>
+            <g id="clouds" fill="#fffcf3">
+              <path opacity=".5" d="M269 249h109l-36-4-11-4-9 3-18-1zm153-38h118v-11l-21 4-38-2-11 5z"/>
+              <path id="overcast" opacity="0" d="M248 139l59-7 22-16 35 4 14-11 38 12 10-2 64 20ZM356 98l49-14 21 2 23-14 42 5 28-13 41 10v24Z"/>
+            </g>
+            <path fill="url(#shade)" d="M0 0h540v287H0z"/>
+            <path class="ridge" fill="#966773" d="M0 246l56 10 40-20 60 31 50-7 36 14 53-30 17 8 13-3 48 32 38-11 33 7 96-58v119H0Z"/>
+            <path class="ridge" fill="#455572" d="M0 222l89 47 31-5 78 23 49-7 86 18 73-14 62-31 72-5v115H0Z"/>
+            <path class="ridge" fill="#214459" d="M0 254l54 20 35 6 43 12 84 7 82 16 105-18 70-4 67-33v86H0Z"/>
             <path fill="url(#lake)" d="M0 315h540v155H0z"/>
-            <path fill="#efb798" opacity=".7" d="M283 315h180l-128 4 59 2-84 4 47 3-108 4 56-6-35-4 65-4zM243 345h71l-47 3zm79-9h46l-32 2z"/>
+            <path id="reflection" fill="#efb798" opacity=".7" d="M283 315h180l-128 4 59 2-84 4 47 3-108 4 56-6-35-4 65-4zM243 345h71l-47 3zm79-9h46l-32 2z"/>
             <g fill="#112b37">
               <path d="M0 285l115 8 99 37 40 5-122 9-132 23zm540 7-66 26-84 18-68 29 218 10Z"/>
               <use href="#grove" x="157" y="291"/><use href="#grove" x="119" y="275"/>
@@ -118,6 +136,8 @@
               <rect x="429" y="291" width="44" height="22" rx="7" fill="#30454a"/>
               <path stroke="#ffe4a1" stroke-width="6" stroke-linecap="round" d="M443 298v8m16-8v8"/>
             </g>
+            <path id="mist" fill="#deedf4" opacity="0" d="M0 203h540v146H0z"/>
+            <path id="precipitation" d="M0 -64h540v534H0z" fill="none" opacity=".31"/>
           </svg>
           <button type="button" id="lookoutBtn" aria-label="Open pixel postcards" title="Visit the lookout"></button>
           <div class="clock-kicker">
@@ -127,6 +147,7 @@
               <circle cx="12" cy="12" r="3" fill="var(--accent)" />
             </svg>
             <span id="ambientStatusText">STANDBY • HEY BOBBY</span>
+            <span id="clockWeather"></span>
           </div>
 
           <div class="clock-hero-wrap">
@@ -524,6 +545,22 @@
       </div>
     </div>
 
+    <details class="setting-group" id="weatherSettings">
+      <summary class="setting-label">Clock weather</summary>
+      <div class="setting-sub">Open-Meteo receives your approximate area and any ZIP you look up. Only the rounded area is saved here. Weather by Open-Meteo · ZIP data by GeoNames.</div>
+      <div id="weatherStatus" role="status" class="setting-sub">Off</div>
+      <div class="setting-row">
+        <button id="weatherLocate" class="sheet-btn" type="button">Use my area</button>
+        <button id="weatherForget" class="sheet-btn" type="button">Turn off</button>
+      </div>
+      <form id="weatherSearch">
+        <div class="setting-row">
+          <input id="weatherZip" inputmode="numeric" autocomplete="off" placeholder="US ZIP code" aria-label="US ZIP code" maxlength="5" pattern="[0-9]{5}" required>
+          <button class="sheet-btn" type="submit">Look up</button>
+        </div>
+        <div id="weatherKeys"></div>
+      </form>
+    </details>
     <button id="memoryBtn" class="drawer-btn" type="button">Review saved facts</button>
     <div class="setting-group">
       <div class="setting-label">Accent color</div>
