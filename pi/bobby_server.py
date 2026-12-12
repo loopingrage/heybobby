@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 from google.genai import types as genai_types
 
+from bobby_activity import Activity
 from bobby_engine import AppToolBroker, BobbyAssistant, CardStore
 
 HOST = "0.0.0.0"
@@ -96,6 +97,7 @@ class BobbyAppRuntime:
         self.history = []
         self._last_level_push = 0.0
 
+        self.activity = Activity()
         self.cards = CardStore(on_change=self._on_cards)
         self.broker = AppToolBroker()
         self.assistant = BobbyAssistant(
@@ -106,13 +108,28 @@ class BobbyAppRuntime:
             on_ui_command=self._on_ui_command,
             tool_broker=self.broker,
         )
+        self.assistant.record = self.log
+        self.log("boot")
         self.worker = threading.Thread(target=self.assistant.run_loop, daemon=True)
         self.worker.start()
 
+    def log(self, event, **fields):
+        if not self.assistant.qa_mode:
+            return self.activity.write(event, **fields)
+        return True
+
     def _on_ui_command(self, cmd: dict):
+        params = cmd.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
+        self.log("action", action=cmd.get("type"), tool=cmd.get("tool") or cmd.get("command"),
+                 app=cmd.get("appId"), request=cmd.get("requestId"), position=params.get("position"),
+                 subject=params.get("name") if cmd.get("appId") == "app-5e873b54" else None)
         self.bus.publish("ui_command", cmd)
 
     def _on_state(self, state: str, subtitle: str):
+        if self.state != state:
+            self.log("state", state=state)
         self.state = state
         self.subtitle = subtitle
         self.bus.publish("state", {"state": state, "subtitle": subtitle, "muted": self.assistant.muted})
@@ -124,6 +141,7 @@ class BobbyAppRuntime:
             self.bus.publish("level", {"level": round(level, 3)})
 
     def _on_response(self, entry: dict):
+        self.log("reply", text=entry.get("spoken"), kind=entry.get("category"))
         self.latest_response = entry
         self.history.insert(0, entry)
         self.history = self.history[:10]
@@ -207,6 +225,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             if write:
                 wpctl("set-mute", "1" if body["muted"] else "0")
             volume = wpctl("get-volume")
+            if write:
+                RUNTIME.log("speaker", status="muted" if "[MUTED]" in volume else "audible")
             if volume.startswith("Volume:"):
                 return self._send_json({"ok": True, "muted": "[MUTED]" in volume})
         except (OSError, subprocess.SubprocessError):
@@ -608,6 +628,20 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
 
+        if req_path == "/api/activity":
+            if (self.client_address[0] not in ("127.0.0.1", "::1")
+                    or self.headers.get("Origin") != f"http://localhost:{PORT}"
+                    or not isinstance(body, dict)):
+                return self._send_json({"ok": False}, 403)
+            event = body.get("event")
+            if event not in ("tap", "change", "submit", "page", "card", "choices", "playback", "view", "alarm"):
+                return self._send_json({"ok": False}, 400)
+            fields = {k: body[k] for k in ("input", "control", "app", "page", "subject", "number", "choices", "status") if k in body}
+            return self._send_json({"ok": RUNTIME.log(event, **fields)})
+
+        if req_path.startswith("/api/cards/") or req_path in ("/api/mute", "/api/reset-chat", "/api/exit",
+                "/api/stop-speaking", "/api/ring-state", "/api/sleep/generate"):
+            RUNTIME.log("request", action=req_path[5:], kind=body.get("kind"), status=body.get("ringing"))
         if req_path == "/api/trigger":
             if RUNTIME.assistant.muted:
                 RUNTIME.assistant.set_muted(False)
@@ -658,6 +692,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         if req_path == "/api/apps/tool-result":
             req_id = str(body.get("requestId") or "").strip()
             resolved = RUNTIME.broker.resolve_result(req_id, result=body.get("result"), error=body.get("error"))
+            RUNTIME.log("tool_result", request=req_id, status="late" if not resolved else
+                        "error" if body.get("error") else "received")
             return self._send_json({"ok": resolved})
 
         if req_path == "/api/cards/homework":

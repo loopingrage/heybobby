@@ -2,6 +2,26 @@
   const $ = (id) => document.getElementById(id);
   const IS_PREVIEW = window.location.pathname.startsWith('/hud');
 
+  // Only committed interactions cross the frame boundary. Never inspect input values.
+  function observeControls(send) {
+    for (const type of ['click','change','submit']) document.addEventListener(type, e => {
+      if (!e.isTrusted) return;
+      const el = e.target.closest('button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
+      const id = el.id || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
+      send({ event:type==='click'?'tap':type, input:e.pointerType || (type==='click' && e.detail ? 'pointer':'controls'),
+        control:id + (el.parentElement?.children.length>1 && !el.id ? '#'+(1+[...el.parentElement.children].indexOf(el)) : '') });
+    }, true);
+  }
+  function activity(event, fields={}) {
+    if (IS_PREVIEW || location.hostname!=='localhost') return;
+    const page = Math.round(pager.scrollLeft / Math.max(1,pager.clientWidth));
+    const note = $('activityNote');
+    fetch('./api/activity',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
+      body:JSON.stringify({event,page,...fields})}).then(r=>r.json()).then(data=>{
+        note.textContent = data.ok ? 'Family log on' : 'Log unavailable';
+      }).catch(()=>{ note.textContent = 'Log unavailable'; });
+  }
+
   const STATE_COLORS = {
     IDLE: { color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)', tag: 'STANDBY' },
     LISTENING: { color: '#34d399', glow: 'rgba(52, 211, 153, 0.52)', tag: 'LISTENING // SPEAK NOW' },
@@ -312,6 +332,11 @@
     if (state) publishAppState(SCANNER_ID, { ...state, visible:scannerVisible() });
   }
   document.addEventListener('visibilitychange', refreshScannerState);
+  if (!IS_PREVIEW && location.hostname==='localhost') {
+    $('activityNote').hidden = false;
+    observeControls(({event,...fields})=>activity(event,fields));
+    activity('view');
+  }
   let lastReportedPage = -1;
   let pageReportTimer = null;
   pager.addEventListener('scroll', () => {
@@ -321,9 +346,11 @@
     pageReportTimer = setTimeout(() => {
       const settled = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
       refreshScannerState();
-      if (settled !== lastReportedPage && window.parent && window.parent !== window) {
+      if (settled !== lastReportedPage) {
+        activity('page');
         lastReportedPage = settled;
-        window.parent.postMessage({ type: 'bobbyPageChanged', page: settled }, '*');
+        if (window.parent && window.parent !== window)
+          window.parent.postMessage({ type: 'bobbyPageChanged', page: settled }, '*');
       }
     }, 220);
   });
@@ -2134,6 +2161,7 @@
     const snoozeCount = Number(opts.snoozeCount || 0);
     const sndObj = BOBBY_SOUNDS.find((s) => s.id === sound) || BOBBY_SOUNDS[0];
 
+    activity('alarm',{status:kind});
     activeRing = { kind, item, sound, snoozeCount, title, sub, mathAnswer: null };
 
     $('ringEmoji').textContent = kind === 'reminder' ? '🔔✨' : kind === 'alarm' ? '⚡⏰⚡' : '⏱️⚡';
@@ -4642,7 +4670,19 @@
     const appId = frame?.closest('.custom-app-card')?.dataset.appId;
     if (!appId || appId !== e.data.appId) return;
     const { type, requestId, tool, result, error, state, key, value } = e.data;
+    if (type === 'bobbyControl') {
+      const {event,control,input} = e.data;
+      if (['tap','submit','change'].includes(event)) activity(event,{app:appId,control,input});
+      return;
+    }
     if (type === 'bobbyInnerAppState') {
+      if (appId === SCANNER_ID) {
+        const prev = reportedAppStates[appId] || {};
+        if (state?.pokedexId && prev.pokedexId!==state.pokedexId)
+          activity('card',{app:appId,subject:state.currentPokemon,number:state.pokedexId});
+        if (state?.choiceCount && state.choiceCount!==prev.choiceCount)
+          activity('choices',{app:appId,number:state.choiceCount,choices:state.options?.join(', ')});
+      }
       publishAppState(appId, appId === SCANNER_ID
         ? { ...reportedAppStates[appId], ...state, visible:scannerVisible() } : state || {});
     }
@@ -4737,6 +4777,7 @@
     window.root = document.getElementById('app-root');
     const __toolHandlers = [];
     const __appId = ${JSON.stringify(app.id || 'x')};
+    (${observeControls.toString()})(data=>parent.postMessage({type:'bobbyControl', appId:__appId, ...data},'*'));
 
     window.addEventListener('message', async function(ev) {
       if (ev.source !== window.parent || !ev.data || (ev.data.type !== 'bobbyToolCall' && ev.data.type !== 'bobbyVoiceCommand')) return;

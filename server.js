@@ -144,6 +144,33 @@ process.on('unhandledRejection', (reason) => {
 });
 
 app.use(express.json({ limit: '25mb' }));
+// No LAN endpoint on the Pi. Require a fresh parent login on the local Mac.
+app.post('/api/family/activity', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const host = req.headers.host || '';
+  if (!isLoopbackReq(req) || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
+      req.headers.origin !== 'http://' + host || !req.is('application/json')) return res.sendStatus(403);
+  const day = req.body.day;
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.sendStatus(400);
+  const env = readLocalEnvRaw(process.env.BOBBY_VAULT_FALLBACK || LOCAL_ENV_PATH);
+  const expected = env.SSH_PASSWORD || env.SSH_PASSOWRD;
+  const digest = s => crypto.createHash('sha256').update(s).digest();
+  if (!expected || !env.SSH_HOST) return res.sendStatus(503);
+  if (typeof req.body.password !== 'string' ||
+      !crypto.timingSafeEqual(digest(req.body.password),digest(expected))) return res.sendStatus(403);
+  try {
+    const result = await runSSHCommand({host:env.SSH_HOST, username:env.SSH_USER || 'bobby', password:expected},
+      `cd ~/bobby/data/activity && if test -f ${day}.jsonl; then cat ${day}.jsonl; fi`);
+    if (result.code) return res.sendStatus(502);
+    const rows = [];
+    for (const line of result.stdout.split('\n')) {
+      if (!line) continue;
+      try { rows.push(JSON.parse(line)); } catch { /* A concurrent write can leave a partial last line. */ }
+    }
+    res.json({rows});
+  } catch { res.sendStatus(502); }
+});
+
 // Auto-hydrate missing API keys on POST requests from local gitignored .env vault!
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.body && typeof req.body === 'object' && req.path !== '/api/local-vault') {
@@ -374,6 +401,7 @@ function hudDeploymentFiles(home, sources) {
 
 function loadPiSourceFiles() {
   return {
+    'bobby_activity.py': fs.readFileSync(path.join(PI_DIR, 'bobby_activity.py'), 'utf8'),
     'bobby_engine.py': fs.readFileSync(path.join(PI_DIR, 'bobby_engine.py'), 'utf8'),
     'open-bobby.sh': fs.readFileSync(path.join(PI_DIR, 'open-bobby.sh'), 'utf8'),
     'bobby_server.py': fs.readFileSync(path.join(PI_DIR, 'bobby_server.py'), 'utf8'),
@@ -548,6 +576,7 @@ app.post('/api/stream-step', async (req, res) => {
           ? hudDeploymentFiles(home, sources)
           : {
               [`${home}/bobby/.env`]: envContent,
+              [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
               [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
               [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
               [`${home}/bobby/open-bobby.sh`]: sources['open-bobby.sh'],

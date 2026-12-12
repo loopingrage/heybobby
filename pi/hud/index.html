@@ -28,6 +28,7 @@
     <span id="mutedPill" class="muted-pill">MIC OFF</span>
   </div>
 
+  <span id="activityNote" hidden style="position:fixed;top:22px;left:184px;font-size:13px;color:var(--text-dim)">Family log on</span>
   <button id="speakerBtn" type="button" hidden title="Pi speaker, including alarms">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M3 9h4l5-4v14l-5-4H3z"/>
@@ -567,6 +568,7 @@
 
       <button id="resetChatBtn" class="drawer-btn" type="button">Clear recent conversation</button>
       <button id="factoryResetSimBtn" class="drawer-btn danger" type="button" style="display:none;">🧹 Factory Reset Simulator</button>
+      <p style="color:var(--text-dim)">Family activity includes commands, replies and taps for up to 14 days. No audio recordings.</p>
       <button id="exitKioskBtn" class="drawer-btn danger" type="button">Exit Fullscreen Kiosk</button>
     </div>
   </aside>

@@ -953,6 +953,7 @@ def scanner_command(text, state):
 
 class BobbyAssistant:
     def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None, on_ui_command=None, tool_broker=None):
+        self.record = lambda *args, **kwargs: None
         self.on_state_change = on_state_change
         self.on_audio_level = on_audio_level or (lambda lvl: None)
         self.on_response = on_response or (lambda payload: None)
@@ -1178,6 +1179,7 @@ class BobbyAssistant:
                     return
                 cmd = self._match_ringing_quick_stop(transcript, ring_kind)
                 if cmd and self._ringing:
+                    self.record("ring_command", action=cmd)
                     self._ringing = False
                     self._ring_kind = ""
                     print(f'[Bobby] Quick-Stop heard ("{transcript}") -> {cmd}', flush=True)
@@ -1652,6 +1654,7 @@ class BobbyAssistant:
                         if queued_prompt:
                             stream.stop()
                             try:
+                                self.record("text", text=queued_prompt)
                                 self._handle_prompt(queued_prompt)
                             except Exception as e:
                                 print(f"[Bobby] Text prompt error: {e}", flush=True)
@@ -1670,7 +1673,8 @@ class BobbyAssistant:
                             continue
 
                         triggered = False
-                        if self._manual_trigger.is_set():
+                        manual = self._manual_trigger.is_set()
+                        if manual:
                             self._manual_trigger.clear()
                             triggered = True
                         else:
@@ -1718,6 +1722,7 @@ class BobbyAssistant:
                                 ring_silent_chunks = 0
 
                         if triggered:
+                            self.record("mic" if manual else "wake")
                             self._reset_wakeword()
                             stream.stop()
                             # 1) Interrupt any active TTS FIRST so ALSA releases the speaker for the wake chime!
@@ -1739,8 +1744,8 @@ class BobbyAssistant:
                                 wav = self._record_from_stream(stream, input_rate)
                                 stream.stop()
                                 transcript = self.transcribe_wit(wav)
+                                self.record("transcript", text=transcript, duration=len(wav)//32)
                                 if not self.qa_mode:
-                                    # No audio or transcript is stored for troubleshooting.
                                     print(f"[Bobby] Command: {len(wav) // 32}ms, "
                                           f"transcribed={bool(transcript)}", flush=True)
                                 if self.qa_mode:
@@ -1758,6 +1763,7 @@ class BobbyAssistant:
                                 ):
                                     resume_media = False
                             except Exception as e:
+                                self.record("error", reason=type(e).__name__)
                                 print(f"[Bobby] Turn error: {e}", flush=True)
                                 self.on_state_change("ERROR", f"Oops: {e}")
                                 time.sleep(3)

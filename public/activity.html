@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family activity · Bobby</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1319;color:#eff6f8;font:16px/1.5 system-ui}main{max-width:1020px;margin:auto;padding:36px 5%}
+a,summary{color:#91dfcf;cursor:pointer}h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.04em;margin:32px 0 0}
+p,small,time,label{color:#b7c9d1}form,section,nav{display:flex;align-items:end;flex-wrap:wrap;gap:14px}nav{justify-content:space-between}
+button,input{font:inherit;display:block;padding:10px 14px;border:1px solid #435762;color:inherit;border-radius:12px;background:#152630;color-scheme:dark}
+button{cursor:pointer;background:#ff987b;color:#131b20;border:0;font-weight:600}section{padding:22px 0;gap:35px}
+strong{display:block;font-size:28px}details{border-top:1px solid #30414b;padding:16px 0}article{display:grid;grid-template-columns:80px 130px 1fr;gap:8px;padding:10px 0;overflow-wrap:anywhere;font-size:14px}
+article:nth-child(even){background:#111e26}summary{font-weight:600}#status{color:#f9bfaa}button.secondary{background:#203440;color:white}
+@media(max-width:600px){article{grid-template-columns:70px 1fr}article span{grid-column:1/-1}}
+</style></head>
+<body><main><nav><a href="/">← Mission Control</a><button class="secondary" id="lock" hidden>Lock</button></nav>
+<h1>Family activity</h1>
+<p>Whoever used this Pi is included. Commands, replies and controls stay on the Pi for up to 14 days. No audio is saved here.</p>
+<form><label>Day on the Pi<input id="day" required type="date"></label>
+<label>Pi SSH password<input required autocomplete="off" type="password" id="password"></label><button>View day</button></form>
+<p role="status" id="status"></p>
+<div id="report" hidden><section id="totals"></section>
+<small>Active time is an estimate. We count up to 30 seconds between interactions, plus five seconds for the last one. Leaving a card open or music playing adds no extra time.</small>
+<h2>Timeline</h2><div id="timeline"></div></div></main>
+<script src="/activity.js"></script></body></html>
