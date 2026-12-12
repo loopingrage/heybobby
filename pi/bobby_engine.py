@@ -2,6 +2,7 @@ import datetime
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -769,12 +770,16 @@ class PipeWireInputStream:
 
 def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None, cancel_event=None) -> bool:
     """Play mono int16 or float32 PCM audio, resampling to 48kHz if ALSA rejects the rate.
-    In BOBBY_QA_MODE=1, routes cleanly to silent PipeWire sink `bobby_test_speaker` via `pw-play`.
+    Use the desktop mixer for default playback and a dedicated silent sink for QA.
     Returns True if completed normally, False if interrupted by cancel_event."""
     if cancel_event is not None and cancel_event.is_set():
         return False
 
-    if os.getenv("BOBBY_QA_MODE", "0").strip() in ("1", "true", "yes"):
+    qa = os.getenv("BOBBY_QA_MODE", "0").strip() in ("1", "true", "yes")
+    # Opening HDMI directly via ALSA can fail while Chromium holds it, and
+    # bypasses the mute control. Keep explicit device overrides on PortAudio.
+    if qa or (device is None and shutil.which("pw-play")):
+        target = ["--target", "bobby_test_speaker"] if qa else []
         audio16 = pcm if pcm.dtype == np.int16 else np.clip(pcm * 32767.0, -32768, 32767).astype(np.int16)
         env = dict(os.environ)
         env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
@@ -783,7 +788,7 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
         proc = subprocess.Popen(
             [
                 "pw-play",
-                "--target", "bobby_test_speaker",
+                *target,
                 "--format", "s16",
                 "--rate", str(sample_rate),
                 "--channels", "1",
@@ -809,7 +814,8 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
                 if on_level is not None:
                     rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 8000.0
                     on_level(min(1.0, max(0.0, rms)))
-                time.sleep(len(chunk) / float(sample_rate))
+                if qa or on_level is not None:
+                    time.sleep(len(chunk) / float(sample_rate))
         finally:
             try:
                 if proc.stdin:
@@ -830,6 +836,10 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
                     pass
             if on_level is not None:
                 on_level(0.0)
+        if not qa and (cancel_event is None or not cancel_event.is_set()) and (
+            not completed or proc.returncode != 0
+        ):
+            raise RuntimeError(f"PipeWire playback failed (exit {proc.returncode})")
         return completed
 
     play_rate = sample_rate
@@ -1659,7 +1669,10 @@ class BobbyAssistant:
                             # 3) Light up the ambient pulsing halo simultaneously with the wake chime!
                             self.on_state_change("LISTENING", "Listening... ask me anything!")
                             self.play_chime(ascending=True)
-                            time.sleep(0.24)
+                            # Playback drains before returning. Capture the first word
+                            # immediately after the chime, even if playback failed.
+                            if self.qa_mode:
+                                time.sleep(0.24)
                             stream.start()
 
                             resume_media = True
@@ -1667,6 +1680,10 @@ class BobbyAssistant:
                                 wav = self._record_from_stream(stream, input_rate)
                                 stream.stop()
                                 transcript = self.transcribe_wit(wav)
+                                if not self.qa_mode:
+                                    # No audio or transcript is stored for troubleshooting.
+                                    print(f"[Bobby] Command: {len(wav) // 32}ms, "
+                                          f"transcribed={bool(transcript)}", flush=True)
                                 if self.qa_mode:
                                     print(f'[Bobby][QA] Wit transcript: "{transcript}"', flush=True)
                                 if not transcript:
