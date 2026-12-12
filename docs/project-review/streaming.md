@@ -1,6 +1,6 @@
 # Can I just keep talking?
 
-> Use synthetic speech for this spike. See [provider eligibility and child-facing use](location.md) before a live trial.
+> Use synthetic speech for replays. Before live use, confirm that your provider agreement covers the intended users. See [provider eligibility](location.md).
 
 Try saying **“Hey Bobby set a timer for five minutes”** in one breath. Then say **“Hey Bobby”** on its own, wait for the rising chime, and ask a question. This experiment handles both with the same wake detector. The first path stays quiet while you speak. The second gives you a clear cue.
 

@@ -170,6 +170,7 @@ class BobbyAppRuntime:
             "subtitle": self.subtitle,
             "muted": self.assistant.muted,
             "wakeWord": self.assistant.display_wake,
+            "speechProvider": speech_provider(),
             "model": self.assistant.gemini_model,
             "qaMode": bool(self.assistant.qa_mode),
             "hudVersion": self._hud_version(),
