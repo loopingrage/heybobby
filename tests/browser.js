@@ -4,6 +4,52 @@ const express = require('express');
 const { chromium } = require('playwright');
 const { once } = require('node:events');
 
+async function checkClock(browser, origin) {
+  const page = await browser.newPage({viewport:{width:1024,height:600}, reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  const noon = new Date(2026, 5, 1, 12);
+  await page.clock.setFixedTime(noon);
+  const requests = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    if (url.hostname.endsWith('.open-meteo.com')) {
+      requests.push(url);
+      if (url.pathname.endsWith('/search')) return route.fulfill({json:{results:[{latitude:40.712,longitude:-74.005}]}});
+      return route.fulfill({json:{
+        current:{temperature_2m:65.7, weather_code:61},
+        daily:{sunrise:[+noon/1000-6*3600],sunset:[+noon/1000+8*3600]}
+      }});
+    }
+    return route.abort();
+  });
+  await page.goto(origin+'/hud/');
+  assert.equal(requests.length, 0);
+  assert.equal(await page.getAttribute('#homeClockCard','data-sky'), 'day');
+  assert.equal(await page.locator('#stars').evaluate(el=>el.style.opacity), '0');
+  assert.equal(await page.locator('#orb').evaluate(el=>el.getBoundingClientRect().y<180), true);
+  await page.click('#menuFab');
+  await page.click('#weatherSettings summary');
+  for (const digit of '10001') await page.locator('#weatherKeys').getByText(digit,{exact:true}).click();
+  await page.click('#weatherSearch button[type=submit]');
+  await page.waitForFunction(()=>document.getElementById('clockWeather').textContent.includes('66°F  Rain'));
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].searchParams.get('latitude'),'40.7');
+  assert.equal(requests[1].searchParams.get('longitude'),'-74');
+  assert.equal(await page.getAttribute('#precipitation','fill'), 'url(#showers)');
+  await page.clock.setFixedTime(new Date(2026, 5, 1, 19));
+  await page.reload();
+  await page.waitForSelector('#sun', {state:'visible'});
+  await page.click('#menuFab');
+  await page.click('#weatherSettings summary');
+  await page.click('#weatherForget');
+  assert.equal(await page.textContent('#clockWeather'), '');
+  assert.equal(await page.getAttribute('#homeClockCard','data-sky'), 'moon');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('bobby_clock_area')),null);
+  await page.close();
+  console.log('Daylight, weather opt-in, regional forecast and location removal passed');
+}
+
 async function check(browser, origin) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 600 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(5000);
@@ -240,6 +286,7 @@ async function checkAlarm(browser, port) {
   try {
     browser = await chromium.launch({ args:['--mute-audio'] });
     await checkAlarm(browser, server.address().port);
+    await checkClock(browser,'http://127.0.0.1:' + server.address().port);
     await check(browser,'http://127.0.0.1:' + server.address().port);
   } finally {
     await browser?.close();
