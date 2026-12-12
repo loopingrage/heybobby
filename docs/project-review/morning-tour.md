@@ -38,3 +38,15 @@ The Pi listens for its wake word locally. The normal cloud voice path sends a sh
 **Settings → Review saved facts** lets you pick one saved fact. Voice requests to forget something open this same review. Confirm on screen. Recent conversation, Studio sessions, the other device and provider records are separate. Clearing one doesn't erase the others.
 
 [More challenges](builder-challenges.md) · [Implementation and checks](implementation.md)
+
+## When the alarm rings
+
+Tap **Stop** to end just this alarm. You can also say “Stop” while it's ringing if the mic is on. **Snooze** gives you more time. **Start my day** runs the linked routine. An unattended chime stops after one minute.
+
+**Mute Pi** in the top right silences the Pi speaker, including future alarms, music and Bobby's voice. Tap **Unmute Pi** before bed if you want to hear the morning alarm. The microphone has its own switch in Settings.
+
+## Back to fullscreen
+
+On the Pi desktop, double-click **Open Bobby**. If the desktop asks, choose **Execute**. You can also find **Open Bobby** under Accessories or run `~/bobby/open-bobby.sh` in a Pi terminal. Leave the display open for scheduled alarms. Closing it stops the clock that checks them, even when the voice service stays on.
+
+Mission Control installs these shortcuts with the full code upload. To recreate them on the Pi, run `bash ~/bobby/open-bobby.sh --install`.

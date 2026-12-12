@@ -20,6 +20,9 @@
   let autoDismissTimer = null;
   let activeModalKind = null;
   let activeModalEditId = null;
+  let deviceCardsReady = false;
+  let ringDeadline;
+  const ringContexts = new Set();
   let triggeredAlarms = new Set();
   let triggeredReminders = new Set();
   let triggeredTimers = new Set();
@@ -1420,6 +1423,61 @@
     toggleDrawer(false);
   });
 
+  // Speaker output is independent of wake-word listening and microphone privacy.
+  const speaker = $('speakerBtn');
+  let speakerMuted = false;
+  let speakerReady = false;
+  let speakerRequest = 0;
+  let noteTimeout;
+  function speakerNote(message) {
+    clearTimeout(noteTimeout);
+    $('speakerNote').textContent = message;
+    $('speakerNote').hidden = false;
+    noteTimeout = setTimeout(() => { $('speakerNote').hidden = true; }, 4000);
+  }
+
+  async function syncSpeaker(change = false) {
+    if (speaker.disabled) return;
+    const request = ++speakerRequest;
+    speaker.disabled = change;
+    try {
+      const response = await fetch('./api/speaker', {
+        signal: AbortSignal.timeout(5000),
+        ...(change ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ muted: !speakerMuted }) } : {}),
+      });
+      const data = await response.json();
+      if (!data.ok || typeof data.muted !== 'boolean') throw Error();
+      if (request !== speakerRequest) return;
+      speakerReady = true;
+      speakerMuted = data.muted;
+      speaker.classList.toggle('quiet', speakerMuted);
+      speaker.querySelector('span').textContent = speakerMuted ? 'Unmute Pi' : 'Mute Pi';
+      if (change) speakerNote(speakerMuted ? 'Pi muted, including alarms' : 'Pi sound on');
+    } catch {
+      if (request !== speakerRequest) return;
+      speakerReady = false;
+      speaker.querySelector('span').textContent = 'Retry audio';
+      if (change) speakerNote('Could not check the Pi speaker. Tap to retry.');
+      return;
+    } finally {
+      if (request === speakerRequest) speaker.disabled = false;
+    }
+  }
+
+  if (!IS_PREVIEW && location.hostname === 'localhost') {
+    $('exitKioskBtn').textContent = 'Exit to desktop · Double-click Open Bobby to return';
+    speaker.hidden = false;
+    speaker.querySelector('span').textContent = 'Retry audio';
+    speaker.addEventListener('click', () => {
+      if (activeRing) closeRingOverlay(false);
+      syncSpeaker(speakerReady);
+    });
+    syncSpeaker();
+    setInterval(() => syncSpeaker(), 15000);
+    window.addEventListener('focus', () => syncSpeaker());
+  }
+
   $('exitKioskBtn').addEventListener('click', () => {
     toggleDrawer(false);
     if (IS_EMBEDDED) {
@@ -1918,6 +1976,7 @@
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtx();
+      if (opts.ring) ringContexts.add(ctx);
       if (ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
 
@@ -2000,11 +2059,17 @@
         const times = [0, 0.16, 0.32, 0.48, 0.66];
         notes.forEach((f, i) => playTone(f, times[i], 0.2, 'triangle', 0.2));
       }
-      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 2200);
+      setTimeout(() => {
+        ringContexts.delete(ctx);
+        if (ctx.state !== 'closed') ctx.close().catch(() => {});
+      }, 2200);
     } catch (_) {}
   }
 
   function stopRingSound() {
+    clearTimeout(ringDeadline);
+    for (const ctx of ringContexts) ctx.close().catch(() => {});
+    ringContexts.clear();
     if (ringInterval) {
       clearInterval(ringInterval);
       ringInterval = null;
@@ -2069,20 +2134,19 @@
     const snMins = typeof item?.snooze_minutes === 'number' ? item.snooze_minutes : 5;
     const maxSn = typeof item?.max_snoozes === 'number' ? item.max_snoozes : 3;
     const canSnooze = kind === 'alarm' && beh !== 'no_snooze' && snMins > 0 && (maxSn === 0 || snoozeCount < maxSn);
-    const snoozesLeft = maxSn > 0 ? Math.max(0, maxSn - snoozeCount) : null;
 
     const isStartMyDaySound = kind === 'alarm' && sound === 'start_my_day';
     const effectiveSound = isStartMyDaySound ? 'poke_chime' : sound;
-    const metaParts = [isStartMyDaySound ? '☀️ Start My Day (5s Lead-In)' : sndObj.label];
+    const metaParts = [speakerMuted ? 'Pi muted' : isStartMyDaySound ? '☀️ Start My Day (5s Lead-In)' : sndObj.label];
     if (kind === 'alarm' && snoozeCount > 0) metaParts.push(`Snooze #${snoozeCount}`);
     if (kind === 'alarm' && beh === 'escalate') metaParts.push('Escalating!');
-    if (kind === 'alarm' && !isStartMyDaySound && item?.run_morning_routine) metaParts.push('☀️ Starts Morning Routine');
+    if (kind === 'alarm' && !isStartMyDaySound && item?.run_morning_routine) metaParts.push('Morning routine available');
     metaEl.textContent = metaParts.join(' • ');
     metaEl.style.display = 'inline-block';
 
     const snoozeBtn = $('ringSnoozeBtn');
     if (canSnooze) {
-      snoozeBtn.textContent = `😴 SNOOZE (+${snMins}m${snoozesLeft !== null ? ` • ${snoozesLeft} left` : ''})`;
+      snoozeBtn.textContent = `Snooze ${snMins} min`;
       snoozeBtn.style.display = 'inline-block';
     } else {
       snoozeBtn.style.display = 'none';
@@ -2101,11 +2165,8 @@
       dismissBtn.style.display = 'none';
     } else {
       mathBox.style.display = 'none';
-      dismissBtn.style.display = 'inline-block';
-      dismissBtn.textContent =
-        kind === 'alarm' && (item?.run_morning_routine || isStartMyDaySound)
-          ? '☀️ LAUNCH START MY DAY NOW'
-          : 'DISMISS';
+      dismissBtn.style.display = kind === 'alarm' && (item?.run_morning_routine || isStartMyDaySound)
+        ? 'inline-block' : 'none';
     }
 
     const voiceHint = $('ringVoiceHint');
@@ -2130,12 +2191,13 @@
     const tempo = beh === 'escalate' ? Math.min(1.5, 1 + snoozeCount * 0.14) : 1;
     const intervalMs = beh === 'escalate' ? Math.max(1200, 2400 - snoozeCount * 350) : 2400;
 
-    playSoundEffect(effectiveSound, { volume: vol, tempo });
     stopRingSound();
-    ringInterval = setInterval(() => playSoundEffect(effectiveSound, { volume: vol, tempo }), intervalMs);
+    const chime = () => playSoundEffect(effectiveSound, { volume: vol, tempo, ring: true });
+    chime();
+    ringInterval = setInterval(chime, intervalMs);
+    ringDeadline = setTimeout(() => closeRingOverlay(false), 60000);
 
-    // When Start My Day is chosen as the alarm sound, play the default alarm for 5s then auto-launch!
-    if (isStartMyDaySound) {
+    if (isStartMyDaySound && !speakerMuted) {
       let leadLeft = 5;
       metaEl.textContent = `⚡ Default Alarm • Launching Start My Day in ${leadLeft}s...`;
       ringAutoLaunchTimer = setInterval(() => {
@@ -2192,6 +2254,7 @@
   }
 
   $('ringSnoozeBtn')?.addEventListener('click', () => snoozeActiveAlarm());
+  $('ringStopBtn').addEventListener('click', () => closeRingOverlay(false));
   $('ringDismissBtn')?.addEventListener('click', () => closeRingOverlay(true));
   $('ringMathChoices')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-math-choice]');
@@ -3930,10 +3993,17 @@
     }
 
     const hhmm = `${hh24}:${mm}`;
+    if (!IS_PREVIEW && !deviceCardsReady) return;
     const dayKey = `${now.toDateString()}-${hhmm}`;
     (cardsData.alarms || []).forEach((a) => {
-      if (a.enabled && a.time === hhmm && !triggeredAlarms.has(`${a.id}-${dayKey}`)) {
+      if (!IS_PREVIEW && a.enabled && a.time === hhmm && !triggeredAlarms.has(`${a.id}-${dayKey}`)) {
         triggeredAlarms.add(`${a.id}-${dayKey}`);
+        // A kiosk restart during this minute must not replay an acknowledged alarm.
+        const key = 'bobby.lastAlarm.' + a.id;
+        try {
+          if (localStorage.getItem(key) === dayKey) return;
+          localStorage.setItem(key, dayKey);
+        } catch (_) { /* in-memory guard still applies */ }
         triggerAlarmRing(a, 0);
       }
     });
@@ -4333,7 +4403,7 @@
     }
 
     if (t === 'dismiss_ring' || t === 'stop_timer' || t === 'cancel_timer' || t === 'dismiss_alarm' || t === 'stop_alarm') {
-      closeRingOverlay(t === 'dismiss_alarm' || t === 'stop_alarm');
+      closeRingOverlay(false);
       if (IS_PREVIEW && (t === 'stop_timer' || t === 'cancel_timer')) {
         const needle = String(cmd.label || '').toLowerCase().trim();
         if (cmd.id) {
@@ -5186,7 +5256,7 @@
             if (d.userBirthday) userProfileConfig.birthday = d.userBirthday;
             if (d.ageFilter) userProfileConfig.ageFilter = d.ageFilter;
             syncUserProfileSettingsUi();
-            if (d.cards) cardsData = d.cards;
+            if (d.cards) { cardsData = d.cards; deviceCardsReady = true; }
             renderAllCards();
             if (d.latestResponse) renderResponseSummary(d.latestResponse, false);
             setVisualState(d.state, d.subtitle, d.muted);

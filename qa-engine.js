@@ -433,7 +433,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
       'pkill -INT -f "^[^ ]*pw-record" 2>/dev/null || true',
       'sleep 0.3',
       'HDMI_SINK=$(wpctl status 2>/dev/null | awk "/Sinks:/,/Sources:/" | grep -i "HDMI" | head -n1 | grep -oE "[0-9]+" | head -n1 || true)',
-      'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" && wpctl set-mute "$HDMI_SINK" 0 && wpctl set-volume "$HDMI_SINK" 0.85 || true; fi',
+      'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" || true; fi',
       'HDMI_PA=$(pactl list short sinks 2>/dev/null | grep -i "hdmi" | head -n1 | awk \'{print $2}\' || true)',
       'if [ -n "$HDMI_PA" ]; then for _si in $(pactl list short sink-inputs 2>/dev/null | awk \'{print $1}\'); do pactl move-sink-input "$_si" "$HDMI_PA" 2>/dev/null || true; done; fi',
       'for m in $(pactl list short modules 2>/dev/null | awk \'/bobby_test_/{print $1}\'); do pactl unload-module "$m" 2>/dev/null || true; done',

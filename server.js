@@ -375,6 +375,7 @@ function hudDeploymentFiles(home, sources) {
 function loadPiSourceFiles() {
   return {
     'bobby_engine.py': fs.readFileSync(path.join(PI_DIR, 'bobby_engine.py'), 'utf8'),
+    'open-bobby.sh': fs.readFileSync(path.join(PI_DIR, 'open-bobby.sh'), 'utf8'),
     'bobby_server.py': fs.readFileSync(path.join(PI_DIR, 'bobby_server.py'), 'utf8'),
     'test_helpers.py': fs.readFileSync(path.join(PI_DIR, 'test_helpers.py'), 'utf8'),
     'hud/index.html': fs.readFileSync(path.join(PI_DIR, 'hud', 'index.html'), 'utf8'),
@@ -549,11 +550,13 @@ app.post('/api/stream-step', async (req, res) => {
               [`${home}/bobby/.env`]: envContent,
               [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
               [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
+              [`${home}/bobby/open-bobby.sh`]: sources['open-bobby.sh'],
               [`${home}/bobby/test_helpers.py`]: sources['test_helpers.py'],
               ...hudDeploymentFiles(home, sources),
             };
 
       await uploadFilesSFTP(ssh, fileMap);
+      if (step !== 'sync-apps') await runSSHCommand(ssh, 'bash ~/bobby/open-bobby.sh --install');
       let extraSleepCount = 0;
       const sleepAudioDir = path.join(PI_DIR, 'hud', 'sleep-audio');
       if (fs.existsSync(sleepAudioDir)) {
@@ -592,7 +595,7 @@ app.post('/api/stream-step', async (req, res) => {
         'UID_NUM=$(id -u)',
         'export XDG_RUNTIME_DIR="/run/user/$UID_NUM"',
         'HDMI_SINK=$(wpctl status 2>/dev/null | awk "/Sinks:/,/Sources:/" | grep -i "HDMI" | head -n1 | grep -oE "[0-9]+" | head -n1 || true)',
-        'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" >/dev/null 2>&1 && wpctl set-mute "$HDMI_SINK" 0 >/dev/null 2>&1 || true; fi',
+        'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" >/dev/null 2>&1 || true; fi',
         'export DISPLAY="${DISPLAY:-:0}"',
         'if [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then export WAYLAND_DISPLAY="wayland-0"; fi',
         'CHROME=$(which chromium-browser || which chromium || true)',
@@ -627,7 +630,7 @@ app.post('/api/stream-step', async (req, res) => {
         'nohup "$HOME/bobby/venv/bin/python" -u "$HOME/bobby/bobby_server.py" > "$HOME/bobby/bobby.log" 2>&1 < /dev/null &',
         'sleep 3',
         'HDMI_SINK=$(wpctl status 2>/dev/null | awk "/Sinks:/,/Sources:/" | grep -i "HDMI" | head -n1 | grep -oE "[0-9]+" | head -n1 || true)',
-        'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" >/dev/null 2>&1 && wpctl set-mute "$HDMI_SINK" 0 >/dev/null 2>&1 || true; fi',
+        'if [ -n "$HDMI_SINK" ]; then wpctl set-default "$HDMI_SINK" >/dev/null 2>&1 || true; fi',
         'CHROME=$(which chromium-browser || which chromium || true)',
         'if [ -n "$CHROME" ]; then',
         '  exec "$CHROME" --kiosk --app=http://localhost:8080 --noerrdialogs --disable-infobars --disable-session-crashed-bubble --autoplay-policy=no-user-gesture-required > "$HOME/bobby/kiosk.log" 2>&1',

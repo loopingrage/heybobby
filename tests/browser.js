@@ -132,8 +132,57 @@ async function check(browser, origin) {
   console.log('Studio review, workspace switching and lesson return passed');
 }
 
+async function checkAlarm(browser, port) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 600 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let muted = false;
+  const alarm = { id:'early', enabled:true, time:'07:15', label:'School', run_morning_routine:true };
+  const cards = { alarms:[alarm], timers:[], homework:[], reminders:[], memories:[] };
+  await page.route('**/api/**', route => {
+    const req = route.request();
+    if (req.url().endsWith('/speaker') && req.method() === 'POST') muted = req.postDataJSON().muted;
+    return route.fulfill({json:{ok:true, muted}});
+  });
+  await page.addInitScript(cards => {
+    window.EventSource = class {
+      constructor() {
+        queueMicrotask(() => this.onmessage({data:JSON.stringify({ type:'init', data:{ state:'IDLE', cards } })}));
+      }
+    };
+  }, cards);
+  await page.clock.install({time:new Date(2026, 11, 12, 7, 15, 0)});
+  await page.goto('http://localhost:' + port + '/device/');
+  const stop = page.locator('#ringStopBtn');
+  await stop.waitFor();
+  assert(await page.isVisible('#ringDismissBtn'));
+  await stop.click();
+  await page.clock.fastForward(1000);
+  assert(!await page.isVisible('#morningOverlay.active'));
+  await page.reload();
+  await page.clock.fastForward(2000);
+  assert(!await stop.isVisible());
+  const testRing = () => page.locator('[data-test-alarm="early"]').evaluate(el => el.click());
+  await testRing();
+  await page.getByText('Mute Pi', {exact:true}).click();
+  await page.getByText('Unmute Pi', {exact:true}).waitFor();
+  assert(muted && !await stop.isVisible());
+  await page.click('#speakerBtn');
+  await page.getByText('Mute Pi', {exact:true}).waitFor();
+  assert(!muted);
+  await testRing();
+  assert(await stop.isVisible());
+  await page.clock.fastForward(61000);
+  assert(!await stop.isVisible());
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('Alarm stop, restart suppression, speaker control and timeout passed');
+}
+
 (async () => {
   const app = express();
+  app.use('/device',express.static('pi/hud'));
   app.use(express.static('public'));
   app.get('/hud/noto-emoji.woff2', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -145,6 +194,7 @@ async function check(browser, origin) {
   let browser;
   try {
     browser = await chromium.launch({ args:['--mute-audio'] });
+    await checkAlarm(browser, server.address().port);
     await check(browser,'http://127.0.0.1:' + server.address().port);
   } finally {
     await browser?.close();

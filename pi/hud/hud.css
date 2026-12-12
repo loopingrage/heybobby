@@ -3036,3 +3036,22 @@ button:focus-visible,[role=button]:focus-visible,input:focus-visible,select:focu
 .custom-app-head {background:var(--surface)}
 .custom-app-title {font-weight:600}
 .custom-app-badge {background:transparent;color:var(--text-dim)}
+
+/* Keep the speaker reachable over the live player, routine and alarm. */
+#speakerBtn:not([hidden]) {
+  position:fixed;top:7px;right:72px;z-index:75;height:48px;
+  display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:16px;
+  font:600 16px var(--font-display);background:var(--surface);color:var(--text);
+  border:1px solid var(--border);cursor:pointer;
+}
+#speakerBtn.quiet:not([hidden]),#ringStopBtn {background:var(--accent);color:var(--bg)}
+#speakerBtn.quiet .waves,#speakerBtn:not(.quiet) .silent {display:none}
+#speakerNote:not([hidden]) {
+  position:fixed;top:60px;right:22px;z-index:76;background:var(--surface);
+  color:var(--text);padding:14px 20px;border-radius:14px;pointer-events:none;
+}
+body:has(#speakerBtn:not([hidden])) .media-dock {max-width:calc(100vw - 460px)}
+.ring-overlay {gap:12px;background:var(--bg)}
+.ring-actions button {min-width:156px;min-height:62px;border:none;border-radius:17px;
+  box-shadow:none;background:var(--surface);color:var(--text);font-size:20px}
+.ring-meta-pill {background:none;border:none;color:var(--text-dim)}

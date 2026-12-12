@@ -188,9 +188,37 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
+    def _speaker(self, body=None, *, write=False):
+        # Only the local display can control PipeWire. Ignore cross-origin form posts.
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return self._send_json({"ok": False}, 403)
+        if write and (self.headers.get("Origin") != f"http://localhost:{PORT}"
+                      or self.headers.get_content_type() != "application/json"
+                      or not isinstance(body, dict) or not isinstance(body.get("muted"), bool)):
+            return self._send_json({"ok": False}, 400)
+        env = dict(os.environ, LC_ALL="C")
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+
+        def wpctl(command, *args):
+            return subprocess.run(["wpctl", command, "@DEFAULT_AUDIO_SINK@", *args],
+                                  check=True, capture_output=True, text=True, env=env, timeout=2).stdout
+
+        try:
+            if write:
+                wpctl("set-mute", "1" if body["muted"] else "0")
+            volume = wpctl("get-volume")
+            if volume.startswith("Volume:"):
+                return self._send_json({"ok": True, "muted": "[MUTED]" in volume})
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return self._send_json({"ok": False}, 503)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         req_path = parsed.path
+
+        if req_path == "/api/speaker":
+            return self._speaker()
 
         if req_path == "/api/state":
             return self._send_json(RUNTIME.snapshot())
@@ -583,6 +611,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             RUNTIME.assistant.trigger_manual_listen()
             return self._send_json({"ok": True})
 
+        if req_path == "/api/speaker":
+            return self._speaker(body, write=True)
+
         if req_path == "/api/mute":
             target = body.get("muted")
             if target is None:
@@ -920,6 +951,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             return self._send_json({"ok": True})
 
         if req_path == "/api/exit":
+            RUNTIME.assistant.set_ringing(False)
             self._send_json({"ok": True})
             def _close_kiosk():
                 time.sleep(0.15)
