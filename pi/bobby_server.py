@@ -134,7 +134,7 @@ class BobbyAppRuntime:
 
     def _hud_version(self) -> str:
         parts = []
-        for fn in ("index.html", "hud.css", "hud.js", "custom_apps.json"):
+        for fn in ("index.html", "hud.css", "hud.js", "scanner.js", "pokedex.json", "custom_apps.json"):
             p = os.path.join(HUD_DIR, fn)
             try:
                 st = os.stat(p)
@@ -188,9 +188,37 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
+    def _speaker(self, body=None, *, write=False):
+        # Only the local display can control PipeWire. Ignore cross-origin form posts.
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return self._send_json({"ok": False}, 403)
+        if write and (self.headers.get("Origin") != f"http://localhost:{PORT}"
+                      or self.headers.get_content_type() != "application/json"
+                      or not isinstance(body, dict) or not isinstance(body.get("muted"), bool)):
+            return self._send_json({"ok": False}, 400)
+        env = dict(os.environ, LC_ALL="C")
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+
+        def wpctl(command, *args):
+            return subprocess.run(["wpctl", command, "@DEFAULT_AUDIO_SINK@", *args],
+                                  check=True, capture_output=True, text=True, env=env, timeout=2).stdout
+
+        try:
+            if write:
+                wpctl("set-mute", "1" if body["muted"] else "0")
+            volume = wpctl("get-volume")
+            if volume.startswith("Volume:"):
+                return self._send_json({"ok": True, "muted": "[MUTED]" in volume})
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return self._send_json({"ok": False}, 503)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         req_path = parsed.path
+
+        if req_path == "/api/speaker":
+            return self._speaker()
 
         if req_path == "/api/state":
             return self._send_json(RUNTIME.snapshot())
@@ -477,6 +505,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+            if qs.get("source") == ["pokedex"]:
+                return self._send_json({"ok": True, "query": q, "images": images[:limit]})
+
             # 2) Openverse (SafeSearch mature=false)
             if len(images) < limit:
                 try:
@@ -561,6 +592,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         with open(full_path, "rb") as f:
             data = f.read()
         self.send_response(200)
+        if rel == "noto-emoji.woff2":
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -580,6 +613,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 RUNTIME.assistant.set_muted(False)
             RUNTIME.assistant.trigger_manual_listen()
             return self._send_json({"ok": True})
+
+        if req_path == "/api/speaker":
+            return self._speaker(body, write=True)
 
         if req_path == "/api/mute":
             target = body.get("muted")
@@ -900,6 +936,10 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 RUNTIME.cards.toggle_alarm(item_id)
             return self._send_json({"ok": True})
 
+        if req_path == "/api/cards/forget":
+            removed = RUNTIME.cards.forget_fact(body.get("id"))
+            return self._send_json({"ok": removed})
+
         if req_path == "/api/cards/delete":
             kind = body.get("kind")
             item_id = body.get("id")
@@ -914,6 +954,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             return self._send_json({"ok": True})
 
         if req_path == "/api/exit":
+            RUNTIME.assistant.set_ringing(False)
             self._send_json({"ok": True})
             def _close_kiosk():
                 time.sleep(0.15)

@@ -20,6 +20,9 @@
   let autoDismissTimer = null;
   let activeModalKind = null;
   let activeModalEditId = null;
+  let deviceCardsReady = false;
+  let ringDeadline;
+  const ringContexts = new Set();
   let triggeredAlarms = new Set();
   let triggeredReminders = new Set();
   let triggeredTimers = new Set();
@@ -292,13 +295,23 @@
 
   function goToPage(index) {
     const target = Math.max(0, Math.min(dots.length - 1, index));
-    pager.scrollTo({ left: target * pager.clientWidth, behavior: 'smooth' });
+    pager.scrollTo({ left: target * pager.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }
 
   dots.forEach((dot) => {
     dot.addEventListener('click', () => goToPage(Number(dot.dataset.goto)));
   });
 
+  const SCANNER_ID = 'app-5e873b54';
+  let dexRows;
+  function scannerVisible() {
+    return Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth)) === 5 && !document.hidden;
+  }
+  function refreshScannerState() {
+    const state = reportedAppStates[SCANNER_ID];
+    if (state) publishAppState(SCANNER_ID, { ...state, visible:scannerVisible() });
+  }
+  document.addEventListener('visibilitychange', refreshScannerState);
   let lastReportedPage = -1;
   let pageReportTimer = null;
   pager.addEventListener('scroll', () => {
@@ -307,6 +320,7 @@
     clearTimeout(pageReportTimer);
     pageReportTimer = setTimeout(() => {
       const settled = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+      refreshScannerState();
       if (settled !== lastReportedPage && window.parent && window.parent !== window) {
         lastReportedPage = settled;
         window.parent.postMessage({ type: 'bobbyPageChanged', page: settled }, '*');
@@ -394,7 +408,7 @@
   requestAnimationFrame(animateWaves);
 
   setInterval(() => {
-    if (appState === 'IDLE') {
+    if (appState === 'IDLE' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       $('miniVisor').classList.add('blink');
       setTimeout(() => $('miniVisor').classList.remove('blink'), 130);
     }
@@ -429,6 +443,7 @@
   function isNavUiAction(action) {
     const t = String(action?.type || '').toLowerCase();
     return (
+      t === 'forget_fact' ||
       t === 'open_app' ||
       t === 'open_page' ||
       t === 'app_command' ||
@@ -595,14 +610,15 @@
       badge.className = `type-badge type-${cat}`;
       $('glanceTitle').textContent = latestResponse.summary_title || 'Bobby Summary';
       $('glanceSub').textContent = (latestResponse.bullets && latestResponse.bullets[0]) || latestResponse.spoken || '';
-      $('glanceFootLeft').textContent = 'Tap to expand full summary';
+      $('glanceFootLeft').textContent = 'Read more';
       $('glanceFootRight').textContent = '⤢';
       return;
     }
 
     $('glanceKicker').textContent = "TODAY'S QUESTS";
     const badge = $('glanceBadge');
-    badge.textContent = `${dueHw.length} HOMEWORK`;
+    const total = dueHw.length + dueRem.length;
+    badge.textContent = total ? total + ' OPEN' : 'CLEAR';
     badge.className = 'type-badge type-HOMEWORK';
 
     if (dueHw.length > 0) {
@@ -613,10 +629,10 @@
       $('glanceTitle').textContent = dueRem[0].text;
       $('glanceSub').textContent = `Reminder • ${dueRem[0].time_hint || 'Today'}`;
     } else {
-      $('glanceTitle').textContent = 'All Quests Clear!';
-      $('glanceSub').textContent = 'No homework or reminders pending. Ask Bobby anything!';
+      $('glanceTitle').textContent = 'All caught up';
+      $('glanceSub').textContent = 'Nothing due. Enjoy the time.';
     }
-    $('glanceFootLeft').textContent = 'Swipe left or tap for Quests';
+    $('glanceFootLeft').textContent = 'See my quests';
     $('glanceFootRight').textContent = '→';
   }
 
@@ -1191,6 +1207,201 @@
 
   $('muteSwitch').addEventListener('click', () => apiPost('/api/mute'));
 
+  // A local choice sheet. Ringing alarms and the voice halo still take priority.
+  let returnFocus = null;
+  function closeChoice() {
+    if ($('choiceBackdrop').hidden) return;
+    $('choiceBackdrop').hidden = true;
+    $('choiceActions').replaceChildren();
+    returnFocus?.focus({ preventScroll: true });
+  }
+
+  function choose(label, title, note, actions) {
+    const backdrop = $('choiceBackdrop');
+    if (backdrop.hidden) returnFocus = document.activeElement;
+    backdrop.hidden = false;
+    $('choiceLabel').textContent = label;
+    $('choiceTitle').textContent = title;
+    $('choiceNote').textContent = note;
+    $('choiceActions').replaceChildren(...actions.map(([text, run]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.addEventListener('click', run);
+      return button;
+    }));
+    $('choiceSheet').scrollTop = 0;
+    $('choiceClose').focus({ preventScroll: true });
+  }
+  $('choiceClose').onclick = closeChoice;
+  $('choiceBackdrop').onclick = e => { if (e.target === e.currentTarget) closeChoice(); };
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Tab' && !$('choiceBackdrop').hidden && !activeRing) {
+      const buttons = $('choiceSheet').querySelectorAll('button:not(:disabled)');
+      const first = buttons[0], last = buttons[buttons.length-1];
+      if (document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    if (e.key === 'Escape' && !$('choiceBackdrop').hidden) {
+      e.stopImmediatePropagation();
+      closeChoice();
+    }
+    if (['Enter', ' '].includes(e.key) && e.target.matches('[role=button][tabindex]')) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+
+  function showFacts(filter = {}) {
+    toggleDrawer(false);
+    closeOverlay();
+    const facts = cardsData.memories || [];
+    const needle = String(filter.fact || '').toLowerCase().trim();
+    const matches = facts.filter(m => filter.id ? m.id === filter.id :
+      String(m.fact).toLowerCase().includes(needle));
+    const actions = matches.map(m => [m.fact, () => {
+      choose('Saved facts', 'Forget this fact?', m.fact, [
+        ['Keep it', () => showFacts(filter)],
+        ['Forget this fact', async e => {
+          e.currentTarget.disabled = true;
+          let ok = false;
+          try { ok = (await apiPost('/api/cards/forget', {id:m.id})).ok; } catch (_) {}
+          if (ok) cardsData.memories = (cardsData.memories || []).filter(f => f.id !== m.id);
+          if (!$('choiceActions').contains(e.target)) return;
+          choose('Saved facts', ok ? 'Fact removed' : 'Couldn’t confirm that change',
+            ok ? 'Recent chats are separate.' : 'Check the saved list before trying again.',
+            [['See saved facts', () => showFacts()], ['Done', closeChoice]]);
+        }],
+      ]);
+    }]);
+    if (filter.id || needle) actions.push(['Show all saved facts', () => showFacts()]);
+    choose(IS_PREVIEW ? 'Simulator memory' : 'Device memory', 'What Bobby remembers',
+      matches.length ? 'Pick one fact to review. Nothing changes until you confirm.' :
+      facts.length ? 'No match. Nothing changed.' : 'No saved facts yet.', actions);
+  }
+  $('memoryBtn').onclick = () => {
+    $('menuFab').focus();
+    showFacts();
+  };
+
+  // Quiet time lives only on this screen. It never rings or completes homework.
+  let quietTick = null;
+  let quietUntil = 0;
+  function endQuietTime() {
+    clearInterval(quietTick);
+    quietTick = null;
+    $('momentBtn').textContent = 'My moment';
+  }
+  function startQuietTime(minutes) {
+    closeChoice();
+    endQuietTime();
+    quietUntil = Date.now() + minutes * 60000;
+    function tick() {
+      const left = Math.ceil((quietUntil - Date.now()) / 1000);
+      if (left <= 0) return endQuietTime();
+      $('momentBtn').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0') + ' left';
+    }
+    quietTick = setInterval(tick, 1000);
+    tick();
+  }
+  const fieldIdeas = [
+    'Sketch a creature that lives in the lake on Bobby’s clock. What does it eat?',
+    'Make a tiny stadium out of things on your desk. Give the home team a name.',
+    'Invent a secret handshake with Papa. Include one sound effect.',
+    'Draw the view from inside the little lookout on the clock.',
+    'Make a theme song with three sounds you can find in your room.',
+    'Design a fourth move for your favorite Pokémon. Try it out on paper.',
+  ];
+  let lastIdea = '';
+  function surprise() {
+    const pool = fieldIdeas.filter(idea => idea !== lastIdea);
+    lastIdea = pool[Math.floor(Math.random() * pool.length)];
+    choose('Off-screen mission', 'Surprise me', lastIdea, [
+      ['I’ll try it', closeChoice], ['Another idea', surprise], ['Back', myMoment],
+    ]);
+  }
+  function pickQuest() {
+    const tasks = [...cardsData.homework || [], ...cardsData.reminders || []].filter(t => !t.done);
+    const actions = tasks.map(t => [t.title || t.text, () =>
+      choose('One small step', t.title || t.text, 'Try ten minutes in silence. You decide when it’s done.',
+        [['Start 10 minutes', () => startQuietTime(10)], ['Back', pickQuest]])]);
+    choose('My moment', 'Pick one quest', tasks.length ? 'What feels doable?' : 'All caught up.',
+      [...actions, ['Back', myMoment]]);
+  }
+  function myMoment() {
+    if (quietTick !== null) {
+      choose('Quiet time', $('momentBtn').textContent, 'This countdown ends without a sound.',
+        [['Keep going', closeChoice], ['End early', () => { endQuietTime(); closeChoice(); }]]);
+      return;
+    }
+    choose('My moment', 'What would help right now?', 'Take five starts a silent break.',
+      [['Pick a quest', pickQuest], ['Take five', () => startQuietTime(5)], ['Surprise me', surprise], ['I’m good', closeChoice]]);
+  }
+  $('momentBtn').onclick = myMoment;
+
+  // The little lookout doubles as a pocket-sized, offline binary drawing lesson.
+  const stamp = new Uint8Array([0, 126, 255, 219, 219, 255, 126, 0]);
+  function openLookout() {
+    const today = new Date();
+    const birthday = userProfileConfig.birthday.slice(5) ===
+      [today.getMonth()+1, today.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+    choose('The lookout  /  8 × 8', birthday ? 'Happy birthday, Myles!' : 'Pixel postcards',
+      'Draw something for Papa to guess. Each row is one byte.', []);
+    const studio = document.createElement('div');
+    studio.className = 'stamp-studio';
+    const board = document.createElement('div');
+    board.className = 'stamp-board';
+    const legend = document.createElement('div');
+    const rowCode = document.createElement('output');
+    const label = document.createElement('p');
+    function paint(row) {
+      [...board.children].forEach((button, i) => {
+        const y = Math.floor(i / 8);
+        button.setAttribute('aria-pressed', String(Boolean(stamp[y] & (128 >> (i % 8)))));
+        button.classList.toggle('current', y === row);
+      });
+      label.textContent = 'Row ' + (row + 1) + ' in binary';
+      rowCode.textContent = stamp[row].toString(2).padStart(8, '0');
+    }
+    for (let i = 0; i < 64; i++) {
+      const button = document.createElement('button');
+      const y = Math.floor(i / 8);
+      const x = i % 8;
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Row ' + (y+1) + ', column ' + (x+1));
+      button.onclick = () => {
+        stamp[y] ^= 128 >> x;
+        paint(y);
+      };
+      board.append(button);
+    }
+    const clear = document.createElement('button');
+    clear.textContent = 'Clear drawing';
+    let previous;
+    clear.onclick = () => {
+      if (previous) {
+        stamp.set(previous);
+        previous = null;
+      } else {
+        previous = stamp.slice();
+        stamp.fill(0);
+      }
+      clear.textContent = previous ? 'Undo clear' : 'Clear drawing';
+      paint(0);
+    };
+    const hint = document.createElement('p');
+    hint.textContent = '1 is lit. 0 is off. Can you draw a heart with matching sides?';
+    legend.append(label, rowCode, hint, clear);
+    studio.append(board, legend);
+    $('choiceActions').append(studio);
+    paint(3);
+  }
+  $('lookoutBtn').onclick = openLookout;
+
+
+
   // Night Mode
   const savedNight = localStorage.getItem('bobby_hud_night') === '1';
   if (savedNight) {
@@ -1222,6 +1433,61 @@
     renderGlanceCard();
     toggleDrawer(false);
   });
+
+  // Speaker output is independent of wake-word listening and microphone privacy.
+  const speaker = $('speakerBtn');
+  let speakerMuted = false;
+  let speakerReady = false;
+  let speakerRequest = 0;
+  let noteTimeout;
+  function speakerNote(message) {
+    clearTimeout(noteTimeout);
+    $('speakerNote').textContent = message;
+    $('speakerNote').hidden = false;
+    noteTimeout = setTimeout(() => { $('speakerNote').hidden = true; }, 4000);
+  }
+
+  async function syncSpeaker(change = false) {
+    if (speaker.disabled) return;
+    const request = ++speakerRequest;
+    speaker.disabled = change;
+    try {
+      const response = await fetch('./api/speaker', {
+        signal: AbortSignal.timeout(5000),
+        ...(change ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ muted: !speakerMuted }) } : {}),
+      });
+      const data = await response.json();
+      if (!data.ok || typeof data.muted !== 'boolean') throw Error();
+      if (request !== speakerRequest) return;
+      speakerReady = true;
+      speakerMuted = data.muted;
+      speaker.classList.toggle('quiet', speakerMuted);
+      speaker.querySelector('span').textContent = speakerMuted ? 'Unmute Pi' : 'Mute Pi';
+      if (change) speakerNote(speakerMuted ? 'Pi muted, including alarms' : 'Pi sound on');
+    } catch {
+      if (request !== speakerRequest) return;
+      speakerReady = false;
+      speaker.querySelector('span').textContent = 'Retry audio';
+      if (change) speakerNote('Could not check the Pi speaker. Tap to retry.');
+      return;
+    } finally {
+      if (request === speakerRequest) speaker.disabled = false;
+    }
+  }
+
+  if (!IS_PREVIEW && location.hostname === 'localhost') {
+    $('exitKioskBtn').textContent = 'Exit to desktop · Double-click Open Bobby to return';
+    speaker.hidden = false;
+    speaker.querySelector('span').textContent = 'Retry audio';
+    speaker.addEventListener('click', () => {
+      if (activeRing) closeRingOverlay(false);
+      syncSpeaker(speakerReady);
+    });
+    syncSpeaker();
+    setInterval(() => syncSpeaker(), 15000);
+    window.addEventListener('focus', () => syncSpeaker());
+  }
 
   $('exitKioskBtn').addEventListener('click', () => {
     toggleDrawer(false);
@@ -1414,6 +1680,8 @@
   }
 
   function stopEverything() {
+    closeChoice();
+    endQuietTime();
     voicePausedMedia = null;
     stopRoutineSpeech();
     stopStandaloneMediaAudio();
@@ -1472,7 +1740,9 @@
     };
   }
 
+  let mediaGeneration = 0;
   function stopStandaloneMediaAudio() {
+    mediaGeneration++;
     voicePausedMedia = null;
     if (bobbyMedia.audio) {
       try { bobbyMedia.audio.pause(); bobbyMedia.audio.src = ''; } catch (_) {}
@@ -1488,6 +1758,7 @@
     const cleanQ = String(query || '').trim();
     if (!cleanQ) return { ok: false, error: 'Missing song or artist' };
     stopStandaloneMediaAudio();
+    const generation = mediaGeneration;
     stopAllMorningMusic();
     if (sleepPlayer?.active) stopSleepStory();
 
@@ -1541,6 +1812,7 @@
         });
         const r = await fetch(`${apiBase}/api/music/yt-stream?${qs.toString()}`);
         const d = await r.json();
+        if (generation !== mediaGeneration) return { ok: false };
         if (d.blocked) {
           bobbyMedia.loading = false;
           bobbyMedia.active = false;
@@ -1570,6 +1842,7 @@
         subtitle = d.artist ? `🎵 ${d.artist}` : '🎵 YouTube Music';
       }
 
+      if (generation !== mediaGeneration) return { ok: false };
       if (!streamUrl) throw new Error('No playable stream found');
 
       const audio = new Audio(streamUrl);
@@ -1601,7 +1874,7 @@
       };
       audio.onended = () => {
         if (bobbyMedia.audio === audio && bobbyMedia.active && bobbyMedia.query && bobbyMedia.provider !== 'radio') {
-          nextBobbyTrack();
+          stopStandaloneMediaAudio();
         }
       };
       audio.onerror = () => {
@@ -1615,11 +1888,13 @@
 
       renderMediaDock();
       await audio.play();
+      if (generation !== mediaGeneration) return { ok: false };
       bobbyMedia.loading = false;
       bobbyMedia.playing = true;
       renderMediaDock();
       return { ok: true, title: trackTitle };
     } catch (err) {
+      if (generation !== mediaGeneration) return { ok: false };
       if (err?.name === 'AbortError' || String(err?.message || '').includes('interrupted by a call to pause')) {
         bobbyMedia.loading = false;
         renderMediaDock();
@@ -1712,6 +1987,7 @@
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtx();
+      if (opts.ring) ringContexts.add(ctx);
       if (ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
 
@@ -1794,11 +2070,17 @@
         const times = [0, 0.16, 0.32, 0.48, 0.66];
         notes.forEach((f, i) => playTone(f, times[i], 0.2, 'triangle', 0.2));
       }
-      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 2200);
+      setTimeout(() => {
+        ringContexts.delete(ctx);
+        if (ctx.state !== 'closed') ctx.close().catch(() => {});
+      }, 2200);
     } catch (_) {}
   }
 
   function stopRingSound() {
+    clearTimeout(ringDeadline);
+    for (const ctx of ringContexts) ctx.close().catch(() => {});
+    ringContexts.clear();
     if (ringInterval) {
       clearInterval(ringInterval);
       ringInterval = null;
@@ -1863,20 +2145,19 @@
     const snMins = typeof item?.snooze_minutes === 'number' ? item.snooze_minutes : 5;
     const maxSn = typeof item?.max_snoozes === 'number' ? item.max_snoozes : 3;
     const canSnooze = kind === 'alarm' && beh !== 'no_snooze' && snMins > 0 && (maxSn === 0 || snoozeCount < maxSn);
-    const snoozesLeft = maxSn > 0 ? Math.max(0, maxSn - snoozeCount) : null;
 
     const isStartMyDaySound = kind === 'alarm' && sound === 'start_my_day';
     const effectiveSound = isStartMyDaySound ? 'poke_chime' : sound;
-    const metaParts = [isStartMyDaySound ? '☀️ Start My Day (5s Lead-In)' : sndObj.label];
+    const metaParts = [speakerMuted ? 'Pi muted' : isStartMyDaySound ? '☀️ Start My Day (5s Lead-In)' : sndObj.label];
     if (kind === 'alarm' && snoozeCount > 0) metaParts.push(`Snooze #${snoozeCount}`);
     if (kind === 'alarm' && beh === 'escalate') metaParts.push('Escalating!');
-    if (kind === 'alarm' && !isStartMyDaySound && item?.run_morning_routine) metaParts.push('☀️ Starts Morning Routine');
+    if (kind === 'alarm' && !isStartMyDaySound && item?.run_morning_routine) metaParts.push('Morning routine available');
     metaEl.textContent = metaParts.join(' • ');
     metaEl.style.display = 'inline-block';
 
     const snoozeBtn = $('ringSnoozeBtn');
     if (canSnooze) {
-      snoozeBtn.textContent = `😴 SNOOZE (+${snMins}m${snoozesLeft !== null ? ` • ${snoozesLeft} left` : ''})`;
+      snoozeBtn.textContent = `Snooze ${snMins} min`;
       snoozeBtn.style.display = 'inline-block';
     } else {
       snoozeBtn.style.display = 'none';
@@ -1895,11 +2176,8 @@
       dismissBtn.style.display = 'none';
     } else {
       mathBox.style.display = 'none';
-      dismissBtn.style.display = 'inline-block';
-      dismissBtn.textContent =
-        kind === 'alarm' && (item?.run_morning_routine || isStartMyDaySound)
-          ? '☀️ LAUNCH START MY DAY NOW'
-          : 'DISMISS';
+      dismissBtn.style.display = kind === 'alarm' && (item?.run_morning_routine || isStartMyDaySound)
+        ? 'inline-block' : 'none';
     }
 
     const voiceHint = $('ringVoiceHint');
@@ -1924,12 +2202,13 @@
     const tempo = beh === 'escalate' ? Math.min(1.5, 1 + snoozeCount * 0.14) : 1;
     const intervalMs = beh === 'escalate' ? Math.max(1200, 2400 - snoozeCount * 350) : 2400;
 
-    playSoundEffect(effectiveSound, { volume: vol, tempo });
     stopRingSound();
-    ringInterval = setInterval(() => playSoundEffect(effectiveSound, { volume: vol, tempo }), intervalMs);
+    const chime = () => playSoundEffect(effectiveSound, { volume: vol, tempo, ring: true });
+    chime();
+    ringInterval = setInterval(chime, intervalMs);
+    ringDeadline = setTimeout(() => closeRingOverlay(false), 60000);
 
-    // When Start My Day is chosen as the alarm sound, play the default alarm for 5s then auto-launch!
-    if (isStartMyDaySound) {
+    if (isStartMyDaySound && !speakerMuted) {
       let leadLeft = 5;
       metaEl.textContent = `⚡ Default Alarm • Launching Start My Day in ${leadLeft}s...`;
       ringAutoLaunchTimer = setInterval(() => {
@@ -1986,6 +2265,7 @@
   }
 
   $('ringSnoozeBtn')?.addEventListener('click', () => snoozeActiveAlarm());
+  $('ringStopBtn').addEventListener('click', () => closeRingOverlay(false));
   $('ringDismissBtn')?.addEventListener('click', () => closeRingOverlay(true));
   $('ringMathChoices')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-math-choice]');
@@ -3700,6 +3980,9 @@
     const mm = String(min).padStart(2, '0');
     const h12 = h % 12 || 12;
 
+    if (h !== lastClockHour) {
+      $('homeClockCard').dataset.sky = h < 6 || h >= 21 ? 'moon' : h < 10 ? 'sunrise' : h < 17 ? 'day' : 'sunset';
+    }
     $('heroTime').textContent = `${h12}:${mm}`;
     $('heroAmPm').textContent = ampm;
     $('heroDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
@@ -3721,10 +4004,17 @@
     }
 
     const hhmm = `${hh24}:${mm}`;
+    if (!IS_PREVIEW && !deviceCardsReady) return;
     const dayKey = `${now.toDateString()}-${hhmm}`;
     (cardsData.alarms || []).forEach((a) => {
-      if (a.enabled && a.time === hhmm && !triggeredAlarms.has(`${a.id}-${dayKey}`)) {
+      if (!IS_PREVIEW && a.enabled && a.time === hhmm && !triggeredAlarms.has(`${a.id}-${dayKey}`)) {
         triggeredAlarms.add(`${a.id}-${dayKey}`);
+        // A kiosk restart during this minute must not replay an acknowledged alarm.
+        const key = 'bobby.lastAlarm.' + a.id;
+        try {
+          if (localStorage.getItem(key) === dayKey) return;
+          localStorage.setItem(key, dayKey);
+        } catch (_) { /* in-memory guard still applies */ }
         triggerAlarmRing(a, 0);
       }
     });
@@ -3893,6 +4183,12 @@
         else item.done = !item.done;
       }
       renderAllCards();
+    } else if (path === '/api/cards/forget') {
+      const facts = cardsData.memories || [];
+      const i = facts.findIndex(m => m.id === body.id);
+      if (i === -1 || !body.id || facts.some((m,j) => j !== i && m.id === body.id)) return { ok: false };
+      facts.splice(i, 1);
+      savePreviewCards();
     } else if (path === '/api/cards/delete') {
       const key = body.kind === 'alarm' ? 'alarms' : body.kind === 'timer' ? 'timers' : body.kind === 'homework' ? 'homework' : 'reminders';
       cardsData[key] = (cardsData[key] || []).filter((i) => i.id !== body.id);
@@ -4002,6 +4298,11 @@
     if (!cmd || typeof cmd !== 'object') return;
     const t = String(cmd.type || '').toLowerCase();
 
+    if (t === 'forget_fact') {
+      showFacts(cmd);
+      return;
+    }
+    if (isNavUiAction(cmd)) closeChoice();
     if (t === 'stop_everything') {
       stopEverything();
       return;
@@ -4113,7 +4414,7 @@
     }
 
     if (t === 'dismiss_ring' || t === 'stop_timer' || t === 'cancel_timer' || t === 'dismiss_alarm' || t === 'stop_alarm') {
-      closeRingOverlay(t === 'dismiss_alarm' || t === 'stop_alarm');
+      closeRingOverlay(false);
       if (IS_PREVIEW && (t === 'stop_timer' || t === 'cancel_timer')) {
         const needle = String(cmd.label || '').toLowerCase().trim();
         if (cmd.id) {
@@ -4209,7 +4510,7 @@
         if (!Array.isArray(cardsData.memories)) cardsData.memories = [];
         if (clean && !cardsData.memories.some((m) => String(m.fact || '').toLowerCase() === clean.toLowerCase())) {
           cardsData.memories.unshift({
-            id: `mem-${Date.now().toString(36).slice(-6)}`,
+            id: 'mem-' + crypto.getRandomValues(new Uint32Array(2)).join('-'),
             fact: clean,
             category: String(cmd.category || 'personal').toLowerCase(),
             saved_at: new Date().toLocaleString(),
@@ -4218,14 +4519,7 @@
         }
         return;
       }
-      if (t === 'forget_fact') {
-        const needle = String(cmd.fact || '').toLowerCase().trim();
-        cardsData.memories = (cardsData.memories || []).filter(
-          (m) => !((cmd.id && m.id === cmd.id) || (needle && String(m.fact || '').toLowerCase().includes(needle)))
-        );
-        savePreviewCards();
-        return;
-      }
+
     }
 
     if (t === 'open_page' && typeof cmd.page === 'number') {
@@ -4289,6 +4583,18 @@
         return;
       }
 
+      const binding = mountedTools.get(appId)?.find(t => t.name === tool && t.enabled !== false);
+      if (!binding || (cmd.queryOnly && binding.kind !== 'query') || Array.isArray(params)) {
+        sendToolResultOut(requestId, appId, tool, null, 'Tool unavailable or invalid arguments.');
+        return;
+      }
+      for (const [key, type] of Object.entries(binding.params || {})) {
+        if (['number','boolean','string'].includes(type) && key in params && typeof params[key] !== type) {
+          sendToolResultOut(requestId, appId, tool, null, 'Check the type of ' + key);
+          return;
+        }
+      }
+
       // 1. Built-in card mod handler
       const handlers = voiceCommandListeners.get(appId);
       if (handlers && handlers.size > 0) {
@@ -4319,7 +4625,48 @@
     }
   }
 
+  // A standalone app gets its own snapshot, never access to the HUD's origin.
+  const mountedTools = new Map();
+  function savedValues(id) {
+    const prefix = 'bobby_app_' + id + '_';
+    const entries = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key.startsWith(prefix)) entries.push([key.slice(prefix.length), localStorage.getItem(key)]);
+    }
+    return JSON.stringify(entries).replaceAll('<', '\\u003c');
+  }
+
+  async function handleCardMessage(e) {
+    const frame = [...document.querySelectorAll('.custom-app-frame')].find(f => f.contentWindow === e.source);
+    const appId = frame?.closest('.custom-app-card')?.dataset.appId;
+    if (!appId || appId !== e.data.appId) return;
+    const { type, requestId, tool, result, error, state, key, value } = e.data;
+    if (type === 'bobbyInnerAppState') {
+      publishAppState(appId, appId === SCANNER_ID
+        ? { ...reportedAppStates[appId], ...state, visible:scannerVisible() } : state || {});
+    }
+    if (type === 'bobbyInnerToolResult' && requestId) sendToolResultOut(requestId, appId, tool, result, error);
+    if (type === 'bobbySave' && typeof key === 'string' && typeof value === 'string') {
+      try { localStorage.setItem('bobby_app_' + appId + '_' + key, value); } catch (_) {}
+    }
+    if (type !== 'bobbyLookup') return;
+    const { kind, query, limit } = e.data;
+    const url = kind === 'images'
+      ? '/api/apps/image-search?' + new URLSearchParams({ q: query, limit, source:appId === SCANNER_ID ? 'pokedex' : 'images' })
+      : '/api/apps/proxy?' + new URLSearchParams({ url: query });
+    const reply = { type: 'bobbyLookupResult', requestId };
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      reply.data = await response.json();
+    } catch (_) {
+      reply.error = 'Lookup unavailable. Try again later.';
+    }
+    frame.contentWindow?.postMessage(reply, '*');
+  }
+
   function buildAppSrcDoc(app) {
+    const fontUrl = new URL('./noto-emoji.woff2', location.href).href;
     const safeCss = String(app.css || '');
     const safeHtml = String(app.html || '');
     const safeJs = String(app.js || '').replace(/<\/script>/gi, '<\\/script>');
@@ -4328,9 +4675,9 @@
 <html>
 <head>
 <meta charset="UTF-8" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src ${fontUrl}; img-src https: data: blob:; media-src https: blob: data:; base-uri 'none'; form-action 'none'">
 <style>
+  @font-face { font-family:"Noto Emoji"; src:url("${fontUrl}") format("woff2"); unicode-range:U+2190-2BFF,U+1F000-1FAFF; font-display:swap; }
   :root {
     --accent: ${accent};
     --app-accent: ${accent};
@@ -4341,9 +4688,9 @@
     --emerald: #34d399;
     --gold: #fbbf24;
     --coral: #fb7185;
-    --font-display: "Fredoka", "Inter", system-ui, sans-serif;
-    --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "JetBrains Mono", monospace;
+    --font-display: system-ui, "Noto Emoji", sans-serif;
+    --font-body: system-ui, "Noto Emoji", sans-serif;
+    --font-mono: ui-monospace, "DejaVu Sans Mono", "Noto Emoji", monospace;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -4390,9 +4737,9 @@
     window.root = document.getElementById('app-root');
     const __toolHandlers = [];
     const __appId = ${JSON.stringify(app.id || 'x')};
-    const __apiOrigin = ${JSON.stringify(window.location.origin)};
+
     window.addEventListener('message', async function(ev) {
-      if (!ev.data || (ev.data.type !== 'bobbyToolCall' && ev.data.type !== 'bobbyVoiceCommand')) return;
+      if (ev.source !== window.parent || !ev.data || (ev.data.type !== 'bobbyToolCall' && ev.data.type !== 'bobbyVoiceCommand')) return;
       const toolName = ev.data.tool || ev.data.command;
       const params = ev.data.params || {};
       const requestId = ev.data.requestId || null;
@@ -4410,26 +4757,40 @@
         window.parent.postMessage({ type: 'bobbyInnerToolResult', requestId, appId: __appId, tool: toolName, result: lastResult, error: errMsg }, '*');
       }
     });
+    const saved = new Map(${savedValues(app.id)});
+    let serial = 0;
+    const lookups = new Map();
+    function lookup(kind, query, limit) {
+      return new Promise((resolve, reject) => {
+        const requestId = ++serial;
+        lookups.set(requestId, { resolve, reject });
+        window.parent.postMessage({ type: 'bobbyLookup', appId: __appId, requestId, kind, query, limit }, '*');
+      });
+    }
+    window.addEventListener('message', ev => {
+      if (ev.source !== window.parent || ev.data?.type !== 'bobbyLookupResult') return;
+      const { requestId, data, error } = ev.data;
+      const pending = lookups.get(requestId);
+      if (!pending) return;
+      lookups.delete(requestId);
+      if (error) pending.reject(Error(error));
+      else pending.resolve(data);
+    });
     window.api = {
       accent: ${JSON.stringify(accent)},
-      save(key, val) { try { localStorage.setItem('bobby_app_' + __appId + '_' + key, JSON.stringify(val)); } catch(e) {} },
-      load(key, fallback) { try { const v = localStorage.getItem('bobby_app_' + __appId + '_' + key); return v !== null ? JSON.parse(v) : fallback; } catch(e) { return fallback; } },
+      save(key, val) {
+        const value = JSON.stringify(val);
+        saved.set(String(key), value);
+        window.parent.postMessage({ type: 'bobbySave', appId: __appId, key: String(key), value }, '*');
+      },
+      load(key, fallback) {
+        try { return JSON.parse(saved.get(String(key))); } catch (_) { return fallback; }
+      },
       reportState(state) { window.parent.postMessage({ type: 'bobbyInnerAppState', appId: __appId, state: state || {} }, '*'); },
       onToolCall(fn) { if (typeof fn === 'function') __toolHandlers.push(fn); },
       onVoiceCommand(fn) { if (typeof fn === 'function') __toolHandlers.push(fn); },
-      async searchImages(query, limit = 4) {
-        const res = await fetch(__apiOrigin + '/api/apps/image-search?q=' + encodeURIComponent(String(query || '')) + '&limit=' + encodeURIComponent(String(limit || 4)));
-        return res.json();
-      },
-      async fetchJson(url) {
-        const u = String(url || '').trim();
-        try {
-          const direct = await fetch(u);
-          if (direct.ok) return await direct.json();
-        } catch(_) {}
-        const prox = await fetch(__apiOrigin + '/api/apps/proxy?url=' + encodeURIComponent(u));
-        return prox.json();
-      }
+      searchImages(query, limit = 4) { return lookup('images', String(query), limit); },
+      fetchJson(url) { return lookup('json', String(url)); }
     };
     window.addEventListener('error', function(ev) {
       var box = document.createElement('div');
@@ -4439,6 +4800,9 @@
     });
   <\/script>
   <script>
+    ${app.id === SCANNER_ID && dexRows && typeof scannerControls === 'function'
+      ? `window.api.scanner = load => (${scannerControls.toString()})((${createDex.toString()})(${JSON.stringify(dexRows).replaceAll('<', '\\u003c')}),root,api,load);`
+      : ''}
     ${safeJs}
   <\/script>
 </body>
@@ -4630,10 +4994,18 @@
       if (!res.ok) throw new Error('No custom apps file');
       const apps = await res.json();
       const allApps = Array.isArray(apps) ? apps : [];
+      if (!dexRows && allApps.some(a => a.id === SCANNER_ID)) {
+        try {
+          const rows = await (await fetch('./pokedex.json')).json();
+          if (Array.isArray(rows)) dexRows = rows;
+        } catch (_) { /* Other mini apps must still mount. */ }
+      }
 
       const builtInMods = [];
       const standaloneApps = [];
+      mountedTools.clear();
       allApps.forEach((app) => {
+        mountedTools.set(app.id, app.tools || app.voiceCommands || []);
         if (app.target && TARGET_MAP[app.target]) builtInMods.push(app);
         else standaloneApps.push(app);
       });
@@ -4677,7 +5049,8 @@
 
           const iframe = document.createElement('iframe');
           iframe.className = 'custom-app-frame';
-          iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+          iframe.title = app.title;
+          iframe.setAttribute('sandbox', 'allow-scripts');
           iframe.srcdoc = buildAppSrcDoc(app);
           card.appendChild(iframe);
           grid.appendChild(card);
@@ -4707,6 +5080,10 @@
   }
   window.addEventListener('message', (e) => {
     if (!e.data || typeof e.data !== 'object') return;
+    if (e.source !== window.parent || e.origin !== location.origin) {
+      handleCardMessage(e);
+      return;
+    }
     if (e.data.type === 'gotoPage') goToPage(Number(e.data.page));
     if (e.data.type === 'reloadCustomApps') {
       loadCustomApps(e.data.highlightIds || []);
@@ -4719,12 +5096,6 @@
     }
     if (e.data.type === 'uiCommand') {
       dispatchUiCommand(e.data.data);
-    }
-    if (e.data.type === 'bobbyInnerAppState' && e.data.appId) {
-      publishAppState(e.data.appId, e.data.state || {});
-    }
-    if (e.data.type === 'bobbyInnerToolResult' && e.data.requestId) {
-      sendToolResultOut(e.data.requestId, e.data.appId, e.data.tool, e.data.result, e.data.error);
     }
     if (e.data.type === 'getStudioSnapshot' && IS_EMBEDDED) {
       window.parent.postMessage(
@@ -4777,6 +5148,8 @@
 
   function factoryResetSimulator() {
     if (!IS_PREVIEW) return;
+    closeChoice();
+    endQuietTime();
     stopBobbyMedia();
     stopMorningRoutine();
     stopSleepStory();
@@ -4906,7 +5279,8 @@
             if (d.userBirthday) userProfileConfig.birthday = d.userBirthday;
             if (d.ageFilter) userProfileConfig.ageFilter = d.ageFilter;
             syncUserProfileSettingsUi();
-            if (d.cards) cardsData = d.cards;
+            refreshScannerState();
+            if (d.cards) { cardsData = d.cards; deviceCardsReady = true; }
             renderAllCards();
             if (d.latestResponse) renderResponseSummary(d.latestResponse, false);
             setVisualState(d.state, d.subtitle, d.muted);

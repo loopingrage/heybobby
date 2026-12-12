@@ -1,0 +1,227 @@
+// A disposable HTTP origin with fake devices and services. No vault or Pi required.
+const assert = require('node:assert/strict');
+const express = require('express');
+const { chromium } = require('playwright');
+const { once } = require('node:events');
+
+async function check(browser, origin) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 600 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let lookups = 0;
+  const scans = [];
+  const sample = { id: 'app-test', title: 'Sample', target:'custom', tools:[], js:'', html:'<p>Sample</p>' };
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    if (url.pathname === '/api/apps/image-search') {
+      const name = url.searchParams.get('q');
+      scans.push(name);
+      const meta = { id:25, name, types:['electric'], stats:{ hp:35,attack:55,defense:40,speed:90 } };
+      return route.fulfill({ json:{ok:true, images:[{ title:'Pikachu',meta,url:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }]} });
+    }
+    if (url.pathname === '/api/music/yt-stream') {
+      lookups++;
+      return route.fulfill({ json: { ok: true, url: 'test', title: 'One song' } });
+    }
+    if (url.pathname === '/api/studio/chat') {
+      const data = { draftToken:'test', apps:[], updatedApps:[sample], app:sample, touchedAppIds:[sample.id] };
+      return route.fulfill({ contentType:'text/event-stream', body:'data: ' + JSON.stringify({type:'done',data}) + '\n\n' });
+    }
+    if (url.pathname === '/api/studio/review') {
+      return route.fulfill({ json: { ok:true, apps:[sample], canUndo:true } });
+    }
+    return route.fulfill({ json: { ok:true, vault:{}, sessions:[{id:'test',title:'Test',messages:[]}], apps:[], images:[], runs:[], scenarios:[] } });
+  });
+  await page.addInitScript(() => {
+    window.tracks = [];
+    window.Audio = class {
+      constructor() { window.tracks.push(this); }
+      async play() { this.onplay?.(); }
+      pause() { this.onpause?.(); }
+    };
+  });
+  await page.goto(origin + '/hud/');
+  const send = data => page.evaluate(data => window.postMessage({type:'uiCommand',data}, location.origin), data);
+  const choice = name => page.locator('#choiceActions').getByText(name, { exact:true }).click();
+
+  for (const i of [1,2,3,4,5,0]) {
+    await page.click('[data-goto="' + i + '"]');
+    await page.waitForFunction(n => Math.abs(document.querySelector('[data-page="' + n + '"]').getBoundingClientRect().left) < 1, i);
+  }
+  await page.click('#lookoutBtn');
+  const output = page.locator('.stamp-studio output');
+  await page.click('.stamp-board button:first-child');
+  assert.equal(await output.textContent(), '10000000');
+  await page.getByText('Clear drawing').click();
+  assert.equal(await output.textContent(), '00000000');
+  await page.getByText('Undo clear').click();
+  assert.equal(await output.textContent(), '10000000');
+  await page.keyboard.press('Escape');
+  await page.click('#momentBtn');
+  await choice('Surprise me');
+  const first = await page.textContent('#choiceNote');
+  await choice('Another idea');
+  assert.notEqual(await page.textContent('#choiceNote'), first);
+  await choice('Back');
+  await choice('Pick a quest');
+  await choice('Solar System Slide Deck');
+  await choice('Start 10 minutes');
+  assert.match(await page.textContent('#momentBtn'), /left/);
+  await page.click('#momentBtn');
+  await choice('End early');
+  await page.click('#momentBtn');
+  await choice('Take five');
+  assert.match(await page.textContent('#momentBtn'), /left/);
+  await page.click('#momentBtn');
+  await choice('End early');
+
+  for (const fact of ['blue bikes','blue hats']) await send({ type:'remember_fact',fact });
+  await send({type:'forget_fact',fact:'blue'});
+  await choice('blue hats');
+  await choice('Keep it');
+  await choice('blue bikes');
+  await choice('Forget this fact');
+  await choice('Done');
+  await page.reload();
+  await page.click('#menuFab');
+  await page.click('#memoryBtn');
+  assert.equal(await page.textContent('#choiceActions'), 'blue hats');
+  await page.click('#choiceClose');
+
+  await send({type:'play_music', query:'example'});
+  await page.waitForFunction(() => window.tracks.length === 1);
+  await page.click('#mediaDockNextBtn');
+  await page.waitForFunction(() => window.tracks.length === 2);
+  await page.evaluate(() => window.tracks[0].onended());
+  assert.equal(await page.locator('#mediaDock.visible').count(),1);
+  await page.evaluate(() => window.tracks[1].onended());
+  assert.equal(await page.locator('#mediaDock.visible').count(),0);
+  assert.equal(lookups,2);
+
+  await page.click('[data-goto="5"]');
+  const scanner = page.frameLocator('.custom-app-frame');
+  await scanner.locator('#flipCard').click();
+  assert.match(await scanner.locator('#sourceDetail').innerText(), /Base HP is 35/);
+  assert.match(await scanner.locator('#cardRule').innerText(), /2.1/);
+  await scanner.locator('#flipCard').click();
+  assert.equal(await scanner.locator('#cardHp').innerText(), '70');
+  await send({type:'app_tool_call',appId:'app-5e873b54',tool:'toggle_shiny',queryOnly:true});
+  await scanner.locator('#shinyBtn').click();
+  await page.waitForFunction(() => localStorage.getItem('bobby_app_app-5e873b54_shinyMode') === 'true');
+  assert.equal(await scanner.locator('body').evaluate(() => {
+    try { return Boolean(parent.document); } catch { return false; }
+  }), false);
+  await page.reload();
+  await scanner.locator('#shinyBtn').waitFor();
+  assert.equal(await scanner.locator('body').evaluate(() => window.api.load('shinyMode')), true);
+  const command = (tool,params) => send({type:'app_tool_call',appId:'app-5e873b54',tool,params});
+  const scan = name => command('scan_card',{name});
+  await scan('ray quasar');
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Rayquaza/i).waitFor();
+  assert.equal(scans.at(-1),'rayquaza');
+  await scan('nidoran');
+  await scanner.getByText('Which one did you mean?').waitFor();
+  await command('choose_card',{position:2});
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Nidoran/i).waitFor();
+  assert.equal(scans.at(-1),'nidoran-m');
+  await scan('geng');
+  await scanner.getByText('Teach this name').first().click();
+  await scanner.getByText('Save shortcut').click();
+  await page.waitForFunction(() => localStorage.getItem('bobby_app_app-5e873b54_pronunciations')?.includes('gengar'));
+  await page.reload();
+  await scanner.locator('#flipCard').waitFor();
+  await scan('geng');
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Gengar/i).waitFor();
+  await scanner.getByText('Teach Bobby',{exact:true}).first().click();
+  await scanner.getByText('Forget').click();
+  await page.waitForFunction(() => localStorage.getItem('bobby_app_app-5e873b54_pronunciations') === '[]');
+  console.log('HUD pages, quiet time, memory, playback and isolated scanner passed');
+
+  await page.setViewportSize({ width:1280,height:720 });
+  await page.goto(origin + '/?slide=3');
+  await page.click('#studioTopBtn');
+  await page.fill('#studioPromptInput','Make a sample');
+  await page.click('#studioSendBtn');
+  await page.waitForSelector('#reviewDialog[open]');
+  await page.click('#reviewDialog [value=install]');
+  await page.waitForSelector('#undoStudioBtn');
+  await page.click('#qaLabTopBtn');
+  await page.waitForSelector('.slide.active[data-index="16"]');
+  await page.click('#deckTopBtn');
+  await page.waitForSelector('.slide.active[data-index="3"]');
+  assert.deepEqual(errors, []);
+  console.log('Studio review, workspace switching and lesson return passed');
+}
+
+async function checkAlarm(browser, port) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 600 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let muted = false;
+  const alarm = { id:'early', enabled:true, time:'07:15', label:'School', run_morning_routine:true };
+  const cards = { alarms:[alarm], timers:[], homework:[], reminders:[], memories:[] };
+  await page.route('**/api/**', route => {
+    const req = route.request();
+    if (req.url().endsWith('/speaker') && req.method() === 'POST') muted = req.postDataJSON().muted;
+    return route.fulfill({json:{ok:true, muted}});
+  });
+  await page.addInitScript(cards => {
+    window.EventSource = class {
+      constructor() {
+        queueMicrotask(() => this.onmessage({data:JSON.stringify({ type:'init', data:{ state:'IDLE', cards } })}));
+      }
+    };
+  }, cards);
+  await page.clock.install({time:new Date(2026, 11, 12, 7, 15, 0)});
+  await page.goto('http://localhost:' + port + '/device/');
+  const stop = page.locator('#ringStopBtn');
+  await stop.waitFor();
+  assert(await page.isVisible('#ringDismissBtn'));
+  await stop.click();
+  await page.clock.fastForward(1000);
+  assert(!await page.isVisible('#morningOverlay.active'));
+  await page.reload();
+  await page.clock.fastForward(2000);
+  assert(!await stop.isVisible());
+  const testRing = () => page.locator('[data-test-alarm="early"]').evaluate(el => el.click());
+  await testRing();
+  await page.getByText('Mute Pi', {exact:true}).click();
+  await page.getByText('Unmute Pi', {exact:true}).waitFor();
+  assert(muted && !await stop.isVisible());
+  await page.click('#speakerBtn');
+  await page.getByText('Mute Pi', {exact:true}).waitFor();
+  assert(!muted);
+  await testRing();
+  assert(await stop.isVisible());
+  await page.clock.fastForward(61000);
+  assert(!await stop.isVisible());
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('Alarm stop, restart suppression, speaker control and timeout passed');
+}
+
+(async () => {
+  const app = express();
+  app.use('/device',express.static('pi/hud'));
+  app.use(express.static('public'));
+  app.get('/hud/noto-emoji.woff2', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    next();
+  });
+  app.use('/hud',express.static('pi/hud'));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let browser;
+  try {
+    browser = await chromium.launch({ args:['--mute-audio'] });
+    await checkAlarm(browser, server.address().port);
+    await check(browser,'http://127.0.0.1:' + server.address().port);
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });

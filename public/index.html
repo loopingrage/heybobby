@@ -3,30 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Project BOBBY — Interactive Build Deck</title>
+  <title>Bobby · Mission Control</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23dc2626' stroke='%23fff' stroke-width='2'/><path d='M2 16h28' stroke='%23060914' stroke-width='3'/><circle cx='16' cy='16' r='5' fill='%23fff' stroke='%23060914' stroke-width='2'/></svg>" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
 
   <!-- SLIM KEYNOTE TOP BAR -->
   <header class="topbar">
-    <div class="brand" id="brandHomeBtn" title="Jump to Slide 1">
-      <div class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#06101f" stroke-width="2.5" stroke-linecap="round">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h6M15 12h6" />
-          <circle cx="12" cy="12" r="2.5" fill="#06101f" stroke="none" />
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">PROJECT BOBBY</div>
-        <div class="brand-sub">90-Min Interactive Build Deck</div>
-      </div>
-    </div>
+    <button type="button" class="brand" id="brandHomeBtn" title="Back to the opening story">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-title">Mission Control</span>
+    </button>
+    <nav class="workspaces" aria-label="Workspaces">
+      <button id="deckTopBtn" type="button">Build guide</button>
+      <button id="studioTopBtn" type="button">Studio</button>
+      <button id="qaLabTopBtn" type="button">QA Lab</button>
+    </nav>
 
     <!-- ELEVENLABS NARRATOR CONTROLS -->
     <div class="narrator-bar">
@@ -39,13 +32,12 @@
     </div>
 
     <div class="top-actions">
-      <button id="qaLabTopBtn" class="pill-btn qa-pill" type="button" title="Autonomous Hardware-in-the-Loop QA Lab & Self-Healing Loop">🧪 QA Lab</button>
-      <button id="dadPrepTopBtn" class="pill-btn dad-pill" type="button">★ Papa Prep</button>
+      <button id="dadPrepTopBtn" class="pill-btn dad-pill" type="button">Papa Prep</button>
       <button id="piStatusBtn" class="pill-btn" type="button">
         <span class="status-dot"></span>
         <span id="piStatusText">Pi Offline</span>
       </button>
-      <button id="toggleLogsTopBtn" class="pill-btn" type="button">⌘ Logs</button>
+      <button id="toggleLogsTopBtn" class="pill-btn" type="button">Logs</button>
     </div>
   </header>
 
@@ -80,7 +72,7 @@
     <aside class="sidebar">
       <div class="progress-box">
         <div class="progress-top">
-          <span>ADVENTURE PROGRESS</span>
+          <span>BUILD GUIDE</span>
           <span id="progressLabel">1 / 15</span>
         </div>
         <div class="progress-track">
@@ -89,7 +81,7 @@
       </div>
 
       <nav class="nav-list" id="sidebarNav">
-        <button class="step-btn active" data-slide="1" type="button"><span class="step-num">1</span><div><div class="step-name">Opening Cartoon!</div><div class="step-time">~3 min • Story</div></div></button>
+        <button class="step-btn active" data-slide="1" type="button"><span class="step-num">1</span><div><div class="step-name">The first chat</div><div class="step-time">~3 min • Story</div></div></button>
         <button class="step-btn" data-slide="2" type="button"><span class="step-num">2</span><div><div class="step-name">Meet Project Bobby</div><div class="step-time">~5 min • Intro</div></div></button>
         <button class="step-btn" data-slide="3" type="button"><span class="step-num">3</span><div><div class="step-name">Hardware Map</div><div class="step-time">~8 min • Wiring</div></div></button>
         <button class="step-btn" data-slide="4" type="button"><span class="step-num">4</span><div><div class="step-name">Voice Pipeline</div><div class="step-time">~7 min • How AI Works</div></div></button>
@@ -117,7 +109,7 @@
         <div class="slide-hero">
           <div>
             <div class="kicker amber">PRE-FLIGHT // PAPA HOMEWORK</div>
-            <h1>Fresh Raspberry Pi OS Setup</h1>
+            <h1>Set up the Raspberry Pi</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.35);">
             <img src="/assets/pokemon/pikachu.png" alt="Pikachu" />
@@ -181,8 +173,8 @@
       <!-- SLIDE 1: ANIMATED STORY — MYLES & PIKACHU MEET BOBBY! -->
       <!-- ===================================================== -->
       <section class="slide active" data-index="1">
-        <div class="kicker coral" style="margin-bottom:8px;">SLIDE 01 OF 15 // OPENING ANIMATION</div>
-        <h1 style="margin-bottom:14px;">Myles &amp; Pikachu Meet BOBBY for the First Time!</h1>
+        <div class="kicker coral" style="margin-bottom:8px;">01 &nbsp; / &nbsp; OPENING STORY</div>
+        <h1 style="margin-bottom:14px;">The day Myles met Bobby</h1>
 
         <div class="cinema-wrap">
           <div id="cinemaStage" class="cinema-stage">
@@ -222,13 +214,13 @@
 
             <!-- Center Big Play Button Overlay -->
             <div id="cinemaPlayOverlay" class="cinema-play-overlay">
-              <button id="playStoryBigBtn" class="big-play-btn" type="button">▶ Watch Myles &amp; Bobby's First Chat!</button>
+              <button id="playStoryBigBtn" class="big-play-btn" type="button">▶ &nbsp; Play story</button>
             </div>
 
             <!-- Live Karaoke Dialogue Bar -->
             <div id="storyDialogueBox" class="story-dialogue-box speaker-myles">
               <span id="storySpeakerPill" class="speaker-pill">MYLES</span>
-              <div id="storyLineText" class="story-line-text">Press Play to see what happens when Myles says "Hey Bobby" for the first time!</div>
+              <div id="storyLineText" class="story-line-text">One question starts it all. “Hey Bobby, who made you?”</div>
             </div>
           </div>
 
@@ -268,8 +260,8 @@
       <section class="slide" data-index="2">
         <div class="slide-hero">
           <div>
-            <div class="kicker">SLIDE 02 OF 15 // MISSION BRIEFING</div>
-            <h1>Welcome, Myles! Let's Build BOBBY</h1>
+            <div class="kicker">02 &nbsp; / &nbsp; MISSION BRIEFING</div>
+            <h1>Let’s build Bobby, Myles</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(34, 211, 238, 0.38);">
             <img src="/assets/pokemon/rotom.png" alt="Rotom" />
@@ -290,7 +282,7 @@
               <div class="card-icon-badge">⚡</div>
               <button class="speak-btn" data-speak-target="card" type="button" title="Read card out loud">🔊</button>
             </div>
-            <h3>Real Hardware, Not Just an App</h3>
+            <h3>Inside the display</h3>
             <p class="info-card-text" data-narrate-text>Inside the back of your 7-inch display is a Raspberry Pi 4—a real Linux computer the size of a deck of cards with a quad-core brain, Wi-Fi, and USB ports.</p>
             <div class="card-fact">Fun Fact: A Raspberry Pi 4 is more powerful than the computers that guided Apollo spacecraft to the Moon!</div>
           </div>
@@ -300,7 +292,7 @@
               <div class="card-icon-badge">🧠</div>
               <button class="speak-btn" data-speak-target="card" type="button" title="Read card out loud">🔊</button>
             </div>
-            <h3>Your Own Custom AI Team</h3>
+            <h3>How the team works</h3>
             <p class="info-card-text" data-narrate-text>Instead of one giant mystery box, we are wiring together four specialized tools: a local wake word detector, speech-to-text ears, Gemini's super-brain, and ElevenLabs custom voices.</p>
             <div class="card-fact">Just like building a balanced Pokémon team—each tool has its own specialty!</div>
           </div>
@@ -323,8 +315,8 @@
       <section class="slide" data-index="3">
         <div class="slide-hero">
           <div>
-            <div class="kicker amber">SLIDE 03 OF 15 // HARDWARE ANATOMY</div>
-            <h1>How All Our Hardware Connects</h1>
+            <div class="kicker amber">03 &nbsp; / &nbsp; HARDWARE ANATOMY</div>
+            <h1>How the pieces connect</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.4);">
             <img src="/assets/pokemon/pikachu.png" alt="Pikachu" />
@@ -573,8 +565,8 @@
       <section class="slide" data-index="4">
         <div class="slide-hero">
           <div>
-            <div class="kicker violet">SLIDE 04 OF 15 // AI ARCHITECTURE</div>
-            <h1>The 2-Second Journey of "Hey Bobby"</h1>
+            <div class="kicker violet">04 &nbsp; / &nbsp; AI ARCHITECTURE</div>
+            <h1>What happens after “Hey Bobby”?</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(59, 130, 246, 0.38);">
             <img src="/assets/pokemon/lucario.png" alt="Lucario" />
@@ -619,8 +611,8 @@
       <section class="slide" data-index="5">
         <div class="slide-hero">
           <div>
-            <div class="kicker emerald">SLIDE 05 OF 15 // NETWORKING</div>
-            <h1>Beaming Code Over Wi-Fi with SSH</h1>
+            <div class="kicker emerald">05 &nbsp; / &nbsp; NETWORKING</div>
+            <h1>Connect to the Pi over Wi-Fi</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(16, 185, 129, 0.35);">
             <img src="/assets/pokemon/magnezone.png" alt="Magnezone" />
@@ -682,8 +674,8 @@
       <section class="slide" data-index="6">
         <div class="slide-hero">
           <div>
-            <div class="kicker">SLIDE 06 OF 15 // DIGITAL AUDIO</div>
-            <h1>How Computers Hear &amp; Speak Sound</h1>
+            <div class="kicker">06 &nbsp; / &nbsp; DIGITAL AUDIO</div>
+            <h1>How Bobby hears and speaks</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.4);">
             <img src="/assets/pokemon/noivern.png" alt="Noivern" />
@@ -734,8 +726,8 @@
       <section class="slide" data-index="7">
         <div class="slide-hero">
           <div>
-            <div class="kicker violet">SLIDE 07 OF 15 // PYTHON TOOLKIT</div>
-            <h1>Packing Bobby's Python Backpack</h1>
+            <div class="kicker violet">07 &nbsp; / &nbsp; PYTHON TOOLKIT</div>
+            <h1>What Bobby needs to run</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(244, 63, 94, 0.38);">
             <img src="/assets/pokemon/porygon-z.png" alt="Porygon-Z" />
@@ -781,8 +773,8 @@
       <section class="slide" data-index="8">
         <div class="slide-hero">
           <div>
-            <div class="kicker amber">SLIDE 08 OF 15 // APIs &amp; SECURITY</div>
-            <h1>The Secret Vault: API Keys &amp; .env</h1>
+            <div class="kicker amber">08 &nbsp; / &nbsp; APIs &amp; SECURITY</div>
+            <h1>Keep your keys private</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.42);">
             <img src="/assets/pokemon/mewtwo.png" alt="Mewtwo" />
@@ -844,8 +836,8 @@
       <section class="slide" data-index="9">
         <div class="slide-hero">
           <div>
-            <div class="kicker emerald">SLIDE 09 OF 15 // SPEECH RECOGNITION</div>
-            <h1>Giving Bobby Ears with Wit.ai</h1>
+            <div class="kicker emerald">09 &nbsp; / &nbsp; SPEECH RECOGNITION</div>
+            <h1>Turn speech into words</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(16, 185, 129, 0.38);">
             <img src="/assets/pokemon/lucario.png" alt="Lucario" />
@@ -881,8 +873,8 @@
       <section class="slide" data-index="10">
         <div class="slide-hero">
           <div>
-            <div class="kicker amber">SLIDE 10 OF 15 // LOCAL NEURAL NET</div>
-            <h1>Teaching Bobby to Wake Up to His Name</h1>
+            <div class="kicker amber">10 &nbsp; / &nbsp; LOCAL NEURAL NET</div>
+            <h1>Teach Bobby his name</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.42);">
             <img src="/assets/pokemon/jolteon.png" alt="Jolteon" />
@@ -935,8 +927,8 @@
       <section class="slide" data-index="11">
         <div class="slide-hero">
           <div>
-            <div class="kicker">SLIDE 11 OF 15 // AI REASONING CORE</div>
-            <h1>Inside Bobby's Super-Brain: Gemini</h1>
+            <div class="kicker">11 &nbsp; / &nbsp; AI REASONING CORE</div>
+            <h1>How Gemini builds an answer</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(34, 211, 238, 0.42);">
             <img src="/assets/pokemon/metagross.png" alt="Metagross" />
@@ -981,8 +973,8 @@
       <section class="slide" data-index="12">
         <div class="slide-hero">
           <div>
-            <div class="kicker coral">SLIDE 12 OF 15 // LAUNCH SEQUENCE</div>
-            <h1>Launch BOBBY-DEX OS on Your 7" Screen!</h1>
+            <div class="kicker coral">12 &nbsp; / &nbsp; LAUNCH SEQUENCE</div>
+            <h1>Bring Bobby to life</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(244, 63, 94, 0.45);">
             <img src="/assets/pokemon/charizard.png" alt="Charizard" />
@@ -993,16 +985,16 @@
         <div class="intro-narration" data-intro-box>
           <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
           <div class="intro-text" data-narrate-text>
-            It is launch time! Below is an interactive preview of BOBBY-DEX OS—our sleek Pokémon-themed 7-inch touchscreen interface. Sync all our files to the Pi, smash the Launch button, and watch Bobby come alive on your real screen!
+            Try the preview first. Then sync the code and launch Bobby. What looks different on the real screen?
           </div>
         </div>
 
         <div class="action-card" style="margin-bottom:0; flex:1; display:flex; flex-direction:column; justify-content:center;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
             <div class="btn-row">
-              <button class="btn btn-emerald btn-sm" data-deploy="code" type="button">1. Sync Code</button>
-              <button class="btn btn-hot btn-sm" data-deploy="launch" type="button">2. 🚀 Launch BOBBY-DEX!</button>
-              <button class="btn btn-amber btn-sm" data-deploy="autostart" type="button" title="Automatically launch BOBBY-DEX fullscreen whenever the Pi powers on">3. 🔌 Auto-Start on Boot</button>
+              <button class="btn btn-emerald btn-sm" data-deploy="code" type="button">1. Sync code</button>
+              <button class="btn btn-hot btn-sm" data-deploy="launch" type="button">2. Launch Bobby</button>
+              <button class="btn btn-amber btn-sm" data-deploy="autostart" type="button" title="Automatically launch BOBBY-DEX fullscreen whenever the Pi powers on">3. Start on boot</button>
               <button class="btn btn-ghost btn-sm" data-deploy="logs" type="button">Logs</button>
               <button class="btn btn-danger btn-sm" data-deploy="stop" type="button">Stop</button>
             </div>
@@ -1035,8 +1027,8 @@
       <section class="slide" data-index="13">
         <div class="slide-hero">
           <div>
-            <div class="kicker violet">SLIDE 13 OF 15 // CREATIVE PLAYGROUND</div>
-            <h1>Silly Voice &amp; Personality Studio</h1>
+            <div class="kicker violet">13 &nbsp; / &nbsp; CREATIVE PLAYGROUND</div>
+            <h1>Give Bobby a personality</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.45);">
             <img src="/assets/pokemon/ditto.png" alt="Ditto" />
@@ -1092,8 +1084,8 @@
       <section class="slide" data-index="14">
         <div class="slide-hero">
           <div>
-            <div class="kicker amber">SLIDE 14 OF 15 // PERSONALIZATION</div>
-            <h1>Teach Bobby All About Myles!</h1>
+            <div class="kicker amber">14 &nbsp; / &nbsp; PERSONALIZATION</div>
+            <h1>Make Bobby yours</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(250, 204, 21, 0.38);">
             <img src="/assets/pokemon/eevee.png" alt="Eevee" />
@@ -1104,26 +1096,26 @@
         <div class="intro-narration" data-intro-box>
           <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
           <div class="intro-text" data-narrate-text>
-            Make Bobby truly yours! Fill out your favorite stuff, your dislikes, and what kind of jokes make you laugh. We pack this profile into Bobby's system prompt so he remembers it on every single question you ever ask him!
+            Your profile goes to Gemini with your questions. Choose a few interests and keep private details out.
           </div>
         </div>
 
         <div class="grid-2 profile-grid">
           <div class="action-card profile-left-card" style="margin-bottom:0;">
-            <h3>1. Myles's Identity, Age Guard &amp; Preferences</h3>
+            <h3>My preferences</h3>
 
             <div class="grid-2" style="gap:10px; margin-bottom:10px;">
               <div class="field" style="margin-bottom:0;">
                 <label for="profileBirthday" style="display:flex; align-items:center; justify-content:space-between;">
-                  <span>🎂 Birthday (Global Age Calc)</span>
-                  <span id="profileAgeBadge" style="color:var(--emerald); font-family:var(--font-mono); font-size:0.74rem; font-weight:800;">Age 10</span>
+                  <span>Birthday</span>
+                  <span id="profileAgeBadge" style="color:var(--emerald); font-family:var(--font-mono); font-size:0.74rem; font-weight:800;">Age</span>
                 </label>
                 <input id="profileBirthday" type="date" value="2015-12-28" />
               </div>
               <div class="field" style="margin-bottom:0;">
-                <label for="profileAgeFilter">🛡️ Music &amp; Content Age Guard</label>
+                <label for="profileAgeFilter">Music filter</label>
                 <select id="profileAgeFilter">
-                  <option value="strict" selected>Strict (Auto-Match Age • Clean)</option>
+                  <option value="strict" selected>Strict · prefer clean versions</option>
                   <option value="moderate">Moderate (Block Explicit / 18+)</option>
                   <option value="off">Off (Unrestricted)</option>
                 </select>
@@ -1131,7 +1123,7 @@
             </div>
 
             <div class="field" style="margin-bottom:10px;">
-              <label>Stuff I Love (click to toggle + add your own!)</label>
+              <label>My interests</label>
               <div class="tag-row" id="likeTags">
                 <button class="tag-chip selected" data-like="Pokémon" type="button">⚡ Pokémon</button>
                 <button class="tag-chip selected" data-like="Basketball" type="button">🏀 Basketball</button>
@@ -1158,19 +1150,19 @@
               </div>
             </div>
 
-            <div class="field profile-notes-field">
-              <label for="profileNotes">Extra Rules for Bobby</label>
-              <textarea id="profileNotes">My name is Myles and I call my dad Papa. Talk to me like a cool 12-year-old inventor!</textarea>
-            </div>
           </div>
 
           <div class="action-card" style="margin-bottom:0; display:flex; flex-direction:column; min-height:0;">
-            <h3>2. Live System Prompt Sent With Every Request</h3>
-            <p style="margin-bottom:8px;">This profile automatically attaches to Bobby's brain on your Pi AND inside the Mini App Studio:</p>
+            <h3>What Gemini sees</h3>
+            <p style="margin-bottom:8px;">Bobby uses these preferences on the Pi and in Studio.</p>
+            <div class="field profile-notes-field">
+              <label for="profileNotes">How should Bobby help?</label>
+              <textarea id="profileNotes">My name is Myles and I call my dad Papa. Talk to me like a fellow inventor. Give me a hint before solving a puzzle.</textarea>
+            </div>
             <div id="profilePreviewBox" class="prompt-preview-box"></div>
             <div class="btn-row" style="margin-top:auto;">
-              <button id="saveProfilePiBtn" class="btn btn-emerald" type="button">💾 Save Profile &amp; Restart Bobby on Pi</button>
-              <button id="testProfileBtn" class="btn btn-primary btn-sm" type="button">🧪 Test How Bobby Knows Me</button>
+              <button id="saveProfilePiBtn" class="btn btn-emerald" type="button">Save and restart Pi app</button>
+              <button id="testProfileBtn" class="btn btn-primary btn-sm" type="button">Test profile</button>
             </div>
             <div id="profileTestReply" class="reply-box" style="margin-top:10px; font-size:0.88rem; padding:10px 12px;"></div>
           </div>
@@ -1183,8 +1175,8 @@
       <section class="slide" data-index="15">
         <div class="slide-hero studio-hero">
           <div>
-            <div class="kicker violet" style="margin-bottom:2px;">SLIDE 15 OF 15 // MYLES'S MINI DEV STUDIO</div>
-            <h1>BOBBY-DEX Custom Card &amp; App Studio</h1>
+            <div class="kicker violet" style="margin-bottom:2px;">MYLES’S WORKBENCH</div>
+            <h1>App studio</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(244, 114, 182, 0.42);">
             <img src="/assets/pokemon/mew.png" alt="Mew" />
@@ -1198,13 +1190,14 @@
             <div class="studio-bar">
               <div class="btn-row" style="gap:6px;">
                 <button id="studioWakeBtn" class="btn btn-ghost btn-sm studio-wake-btn" type="button" title='Enable hands-free "Hey Bobby" wake word listening using your laptop mic'>👂 Hey Bobby: OFF</button>
-                <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">🔄</button>
+                <button id="reloadStudioHudBtn" class="btn btn-ghost btn-sm" type="button" title="Reload UI preview">↻</button>
                 <button id="studioFullscreenBtn" class="btn btn-ghost btn-sm" type="button" title="Full-screen BOBBY-DEX mode (press Esc to exit)">⛶</button>
               </div>
               <div class="btn-row" style="gap:6px;">
-                <button id="openStudioToolsBtn" class="btn btn-ghost btn-sm" type="button" title="Configure Bobby Mini-MCP tools, card state &amp; test voice queries">🔌 Tools</button>
+                <button id="undoStudioBtn" class="btn btn-ghost btn-sm" hidden type="button">Undo install</button>
+                <button id="openStudioToolsBtn" class="btn btn-ghost btn-sm" type="button" title="Configure Bobby Mini-MCP tools, card state &amp; test voice queries">Tools</button>
                 <button id="pushGitStudioBtn" class="btn btn-amber btn-sm" type="button" style="display:none;" title="Commit &amp; push your custom apps to GitHub">⬆️ Push to Git</button>
-                <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">🚀 Push to Pi</button>
+                <button class="btn btn-emerald btn-sm" data-deploy="sync-apps" type="button">Push to Pi</button>
                 <button id="expandStudioChatBtn" class="btn btn-hot btn-sm studio-expand-chat-btn" type="button" title="Show Gemini Co-Pilot Chat">« Show Chat</button>
               </div>
             </div>
@@ -1233,7 +1226,7 @@
                 <div id="studioCodeTitle" class="code-drawer-title">⚡ Card Code</div>
                 <div class="code-drawer-controls">
                   <div class="code-tabs" id="studioCodeTabs">
-                    <button class="code-tab active" data-code-tab="tools" type="button">🔌 Tools</button>
+                    <button class="code-tab active" data-code-tab="tools" type="button">Tools</button>
                     <button class="code-tab" data-code-tab="html" type="button">HTML</button>
                     <button class="code-tab" data-code-tab="css" type="button">CSS</button>
                     <button class="code-tab" data-code-tab="js" type="button">JS</button>
@@ -1260,8 +1253,8 @@
               <div id="studioChatStream" class="chat-stream"></div>
 
               <form id="studioChatForm" class="chat-composer">
-                <textarea id="studioPromptInput" placeholder="Ask Gemini to build or tweak a card..."></textarea>
-                <button id="studioSendBtn" class="btn btn-hot btn-sm" type="submit">Send ✨</button>
+                <textarea id="studioPromptInput" placeholder="Describe your idea…"></textarea>
+                <button id="studioSendBtn" class="btn btn-hot btn-sm" type="submit">Send ↑</button>
               </form>
             </div>
           </div>
@@ -1275,14 +1268,14 @@
         <div class="qa-shell">
           <div class="qa-header">
             <div>
-              <div class="kicker cyan" style="margin-bottom:4px;">HARDWARE-IN-THE-LOOP // SILENT VIRTUAL AUDIO + MULTIMODAL GEMINI JUDGE</div>
-              <h1 style="margin:0; font-size:1.55rem;">🧪 Autonomous QA Lab &amp; Self-Healing Loop</h1>
+              <div class="kicker cyan" style="margin-bottom:4px;">RASPBERRY PI &nbsp; / &nbsp; SILENT TESTS</div>
+              <h1 style="margin:0; font-size:1.55rem;">QA Lab</h1>
             </div>
             <div class="qa-header-actions">
               <span id="qaBranchBadge" class="qa-chip">🌿 branch: main</span>
               <button id="qaRevertBranchBtn" class="btn btn-ghost btn-sm" type="button" style="display:none;" title="Switch back to base branch and discard auto-fix branch">↩ Revert Branch</button>
-              <button id="qaRestoreAudioBtn" class="btn btn-ghost btn-sm" type="button" title="Unload virtual PipeWire devices & restore HDMI speakers + Movo GM-7">🔊 Restore Normal Pi Audio</button>
-              <button id="qaExportJsonBtn" class="btn btn-ghost btn-sm" type="button" title="Download full qa-runs.json ledger">⬇ JSON Ledger</button>
+              <button id="qaRestoreAudioBtn" class="btn btn-ghost btn-sm" type="button" title="Unload virtual PipeWire devices & restore HDMI speakers + Movo GM-7">Restore Pi audio</button>
+              <button id="qaExportJsonBtn" class="btn btn-ghost btn-sm" type="button" title="Download full qa-runs.json ledger">Export JSON</button>
             </div>
           </div>
 
@@ -1333,7 +1326,7 @@
             </div>
             <div id="qaSpeakingBox" class="qa-speaking-box" style="display:none;">
               <span class="qa-speak-tag">🎙️ VIRTUAL MIC SPEAKING</span>
-              <span id="qaSpeakingText" class="qa-speak-quote">"Hey Jarvis, start my morning"</span>
+              <span id="qaSpeakingText" class="qa-speak-quote">"Hey Bobby, start my morning"</span>
             </div>
           </div>
 
@@ -1443,5 +1436,17 @@
   </div>
 
   <script src="/app.js"></script>
+  <dialog id="reviewDialog" aria-labelledby="reviewTitle">
+    <form method="dialog">
+      <div class="kicker">STUDIO &nbsp; / &nbsp; REVIEW</div>
+      <h2 id="reviewTitle">Before you run it</h2>
+      <p>Check what changed with Papa. These clues come from the code and can miss things. Keep passwords and private details out of cards.</p>
+      <div id="reviewChanges"></div>
+      <footer>
+        <button type="submit" class="btn btn-ghost" value="skip" autofocus>Keep current version</button>
+        <button type="submit" class="btn btn-primary" value="install">Install in Studio</button>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>
