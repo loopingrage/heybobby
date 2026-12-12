@@ -51,6 +51,8 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🔧 **Optional Auto-Heal** | Let the lab propose a fix on a separate Git branch, redeploy it and repeat a failing scenario within a retry limit. Review the patch yourself. |
 | 👪 **Family activity** | Inspect a password-protected daily timeline of commands, replies, taps and outcomes. Compare estimated active time with voice time and trace a surprising answer back to the request. |
 
+> **Before using cloud features with children** · [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) exclude apps directed at or likely to be accessed by under-18s. The age filter controls content only. Keep cloud experiments separate from child use. See [location, provider eligibility and the proposed local alternative](docs/project-review/location.md).
+
 ## Run the simulator
 
 With [Node.js](https://nodejs.org/) 20 or newer and Git installed, run these commands on your laptop.
