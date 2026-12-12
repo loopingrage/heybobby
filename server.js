@@ -401,6 +401,7 @@ function hudDeploymentFiles(home, sources) {
 
 function loadPiSourceFiles() {
   return {
+    'bobby_flux.py': fs.readFileSync(path.join(PI_DIR, 'bobby_flux.py'), 'utf8'),
     'bobby_turns.py': fs.readFileSync(path.join(PI_DIR, 'bobby_turns.py'), 'utf8'),
     'bobby_activity.py': fs.readFileSync(path.join(PI_DIR, 'bobby_activity.py'), 'utf8'),
     'bobby_engine.py': fs.readFileSync(path.join(PI_DIR, 'bobby_engine.py'), 'utf8'),
@@ -542,7 +543,7 @@ app.post('/api/stream-step', async (req, res) => {
       const cmd = [
         'python3 -m venv ~/bobby/venv',
         '~/bobby/venv/bin/pip install --upgrade pip',
-        '~/bobby/venv/bin/pip install google-genai openwakeword sounddevice numpy requests python-dotenv onnxruntime yt-dlp ytmusicapi',
+        '~/bobby/venv/bin/pip install "websockets>=14" google-genai openwakeword sounddevice numpy requests python-dotenv onnxruntime yt-dlp ytmusicapi',
         '~/bobby/venv/bin/python -c "import openwakeword, openwakeword.utils as u; u.download_models() if hasattr(u, \'download_models\') else None; print(\'OpenWakeWord models ready!\')"',
       ].join(' && ');
       const out = await streamRun(cmd);
@@ -577,6 +578,7 @@ app.post('/api/stream-step', async (req, res) => {
           ? hudDeploymentFiles(home, sources)
           : {
               [`${home}/bobby/.env`]: envContent,
+              [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
               [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
               [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
               [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],

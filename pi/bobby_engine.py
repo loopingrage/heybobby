@@ -1,3 +1,4 @@
+from collections import deque
 from bobby_turns import Turn, WINDOWS, cancelled, result_prompt, selection, words
 import datetime
 import io
@@ -955,6 +956,28 @@ def scanner_command(text, state):
     return None
 
 
+class BufferedInput:
+    """Replay original-rate blocks once, then continue on the same open device."""
+
+    def __init__(self, stream, frames):
+        self.stream = stream
+        self.frames = deque(frames)
+
+    def read(self, count):
+        if self.frames:
+            return self.frames.popleft(), False
+        return self.stream.read(count)
+
+    def stop(self):
+        self.frames.clear()
+        self.stream.stop()
+
+
+def after_wake(text):
+    # Only applied to continuous wake audio, never to ordinary answers or typed text.
+    return re.sub(r"^(?:hey[ ,]+)?bobby\b[,.!?\s]*", "", text, count=1, flags=re.I)
+
+
 class BobbyAssistant:
     def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None, on_ui_command=None, tool_broker=None):
         self.turn = Turn()
@@ -1220,6 +1243,139 @@ class BobbyAssistant:
                     time.sleep(0.09)
                 else:
                     print(f"[Bobby] Chime error: {e}", flush=True)
+
+    def _wake_handoff(self, stream, read_size, history):
+        """Keep capturing through detection. A pause gets the familiar cue."""
+        frames = list(history)
+        voiced = 0
+        for index in range(4):
+            if self.muted or not self.running or self.turn.cancel.is_set():
+                return None
+            audio, overflow = stream.read(read_size)
+            if overflow:
+                frames.clear()
+                voiced = 0
+            frames.append(audio.copy())
+            rms = float(np.sqrt(np.mean(audio.astype(np.float32) ** 2)))
+            # Discount the trailing vowel of Bobby. Require two active blocks
+            # in the last 240 ms, so a single click won't suppress the cue.
+            if index and rms > 420:
+                voiced += 1
+        if voiced >= 2:
+            return BufferedInput(stream, frames)
+        return None
+
+    def _cue(self, stream, previous):
+        stream.stop()
+        time.sleep(0.09)
+        if previous:
+            t = np.arange(1920) / 24000
+            cue = .12 * np.sin(2*np.pi*740*t) * np.sin(np.pi*t/.08)
+            try:
+                safe_play_pcm(cue.astype(np.float32), 24000, device=self.speaker_device)
+            except Exception:
+                self.turn.cancel.set()
+        else:
+            self.play_chime(ascending=True)
+        if self.qa_mode:
+            time.sleep(0.24)
+        stream.start()
+
+    def _capture_command(self, stream, input_rate, previous):
+        """Stop capture before batch decoding. Return None on silence or interruption."""
+        provider = os.getenv("BOBBY_STT_PROVIDER", "wit").strip().lower()
+        turn = self.turn
+        try:
+            if provider == "deepgram":
+                transcript, duration = self._stream_deepgram(stream, input_rate, previous)
+            elif provider == "wit":
+                wav = self._record_from_stream(stream, input_rate, follow=previous)
+                duration = len(wav) // 32
+            else:
+                raise ValueError("Unknown BOBBY_STT_PROVIDER")
+        finally:
+            stream.stop()
+        if turn.cancel.is_set() or turn is not self.turn or self.muted or not self.running:
+            self.record("end", reason="cancelled")
+            return None
+        if previous and not duration:
+            self.record("end", reason="silence")
+            turn.cancel.set()
+            return None
+        if provider == "wit":
+            transcript = self.transcribe_wit(wav) if wav else ""
+        elif transcript:
+            self.on_state_change("THINKING", "Thinking...")
+        if isinstance(stream, BufferedInput):
+            transcript = after_wake(transcript)
+        self.record("transcript", text=transcript, duration=duration, source=provider)
+        if self.qa_mode:
+            print(f'[Bobby][QA] {provider.title()} transcript: "{transcript}"', flush=True)
+        else:
+            print(f"[Bobby] Command: {duration}ms, provider={provider}, "
+                  f"transcribed={bool(transcript)}", flush=True)
+        return transcript
+
+    def _stream_deepgram(self, stream, input_rate, follow=None):
+        from bobby_flux import FluxStream
+
+        turn = self.turn
+
+        def stopped():
+            return not self.running or self.muted or turn.cancel.is_set() or self.turn is not turn
+
+        hints = scanner_hints(self.tool_broker.get_states().get(SCANNER_ID, {}))
+        terms = [item["keyword"] for item in json.loads(hints)["pokemon"]] if hints else []
+        key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+        read_size = max(1, round(CHUNK_SAMPLES * input_rate / TARGET_RATE))
+        wait = WINDOWS[follow.mode] if follow else 0
+        self.on_state_change("LISTENING", f"follow:{follow.mode}:{wait}" if follow
+                             else "Listening... ask me anything!")
+        pre_roll = deque(maxlen=5)
+        voiced = 0
+        flux = None
+        captured = 0
+        deadline = time.monotonic() + (wait or 12)
+        try:
+            while not stopped() and time.monotonic() < deadline:
+                if flux and flux.done.is_set():
+                    break
+                audio, _ = stream.read(read_size)
+                if stopped() or (flux and flux.done.is_set()):
+                    break
+                pcm = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
+                rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
+                self.on_audio_level(min(1.0, rms / 4500.0))
+                frame = pcm.astype("<i2", copy=False).tobytes()
+                if flux is None:
+                    pre_roll.append(frame)
+                    if follow:
+                        # Only gate the start. Flux alone decides when speech ends.
+                        voiced = voiced + 1 if rms > 420 else 0
+                        if voiced < 2:
+                            continue
+                        self.on_state_change("LISTENING", "follow:hearing:0")
+                        deadline = time.monotonic() + 12
+                    flux = FluxStream(key, terms, stopped)
+                    captured = len(pre_roll)
+                    for chunk in pre_roll:
+                        flux.send(chunk)
+                    pre_roll.clear()
+                else:
+                    flux.send(frame)
+                    captured += 1
+            if stopped() or not flux:
+                return "", 0
+            if not flux.done.is_set():
+                self.record("timeout", source="deepgram")
+                return "", captured * CHUNK_SAMPLES * 1000 // TARGET_RATE
+            if flux.error:
+                raise RuntimeError(flux.error)
+            return flux.text, captured * CHUNK_SAMPLES * 1000 // TARGET_RATE
+        finally:
+            if flux:
+                flux.done.set()
+            self.on_audio_level(0.0)
 
     def _record_from_stream(self, stream, input_rate: int, max_seconds=7.5, follow=None) -> bytes:
         if follow:
@@ -1821,6 +1977,10 @@ class BobbyAssistant:
                     )
                 )
                 with stream_ctx as stream:
+                    provider = os.getenv("BOBBY_STT_PROVIDER", "wit").strip().lower()
+                    default = "1" if provider == "deepgram" else "0"
+                    continuous = os.getenv("BOBBY_CONTINUOUS_WAKE", default) == "1"
+                    history = deque(maxlen=3)  # 240 ms including the trigger block
                     ring_pre_roll = []
                     ring_burst = []
                     ring_silent_chunks = 0
@@ -1831,6 +1991,7 @@ class BobbyAssistant:
                             if self._text_queue:
                                 queued_prompt = self._text_queue.pop(0)
                         if queued_prompt:
+                            history.clear()
                             stream.stop()
                             try:
                                 self.interrupt_dialogue("text")
@@ -1850,7 +2011,13 @@ class BobbyAssistant:
                             continue
 
                         if self.muted:
-                            time.sleep(0.1)
+                            history.clear()
+                            stream.stop()
+                            while self.running and self.muted:
+                                time.sleep(0.1)
+                            if self.running:
+                                self._reset_wakeword()
+                                stream.start()
                             continue
 
                         previous = None
@@ -1864,7 +2031,14 @@ class BobbyAssistant:
                             previous.ready.clear()
                             triggered = True
                         else:
-                            audio, _ = stream.read(read_size)
+                            audio, overflow = stream.read(read_size)
+                            if self.muted:
+                                history.clear()
+                                continue
+                            if overflow:
+                                history.clear()
+                            if continuous:
+                                history.append(audio.copy())
                             pcm16 = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
                             if self.oww is not None:
                                 scores = self.oww.predict(pcm16)
@@ -1915,47 +2089,24 @@ class BobbyAssistant:
                                 self.turn.origin = previous.mode
                             self.record("follow_up" if previous else "mic" if manual else "wake",
                                         mode=previous.mode if previous else "initial")
-                            self._reset_wakeword()
-                            stream.stop()
-                            # 1) Interrupt any active TTS FIRST so ALSA releases the speaker for the wake chime!
                             self.stop_speaking()
-                            time.sleep(0.09)
-                            # 2) Pause any active HUD music cleanly BEFORE opening the mic so it never drowns out Myles!
                             self.on_ui_command({"type": "voice_capture_pause_media"})
-                            # 3) Light up the ambient pulsing halo simultaneously with the wake chime!
-                            if previous:
-                                self.on_state_change("LISTENING", f"follow:{previous.mode}:{WINDOWS[previous.mode]}")
-                                t = np.arange(1920) / 24000
-                                cue = .12 * np.sin(2*np.pi*740*t) * np.sin(np.pi*t/.08)
-                                try:
-                                    safe_play_pcm(cue.astype(np.float32),24000,device=self.speaker_device)
-                                except Exception:
-                                    self.turn.cancel.set()
-                            else:
-                                self.on_state_change("LISTENING", "Listening... ask me anything!")
-                                self.play_chime(ascending=True)
-                            # Playback drains before returning. Capture the first word
-                            # immediately after the chime, even if playback failed.
-                            if self.qa_mode:
-                                time.sleep(0.24)
-                            stream.start()
-
+                            self.on_state_change("LISTENING", f"follow:{previous.mode}:{WINDOWS[previous.mode]}"
+                                                 if previous else "Listening... ask me anything!")
                             resume_media = True
                             try:
-                                wav = self._record_from_stream(stream, input_rate, follow=previous)
-                                stream.stop()
-                                if not wav or self.turn.cancel.is_set():
-                                    self.record("end", reason="cancelled" if self.turn.cancel.is_set() else "silence")
-                                    self.turn.cancel.set()
+                                buffered = None
+                                if continuous and not previous and not manual:
+                                    buffered = self._wake_handoff(stream, read_size, history)
+                                history.clear()
+                                if self.muted or self.turn.cancel.is_set() or not self.running:
+                                    stream.stop()
                                     continue
-                                transcript = self.transcribe_wit(wav)
-                                self.record("transcript", text=transcript, duration=len(wav)//32)
-                                if not self.qa_mode:
-                                    print(f"[Bobby] Command: {len(wav) // 32}ms, "
-                                          f"transcribed={bool(transcript)}", flush=True)
-                                if self.qa_mode:
-                                    print(f'[Bobby][QA] Wit transcript: "{transcript}"', flush=True)
-                                if self.turn.cancel.is_set() or self.muted:
+                                if not buffered:
+                                    self._cue(stream, previous)
+                                self.record("capture", mode="continuous" if buffered else "cue")
+                                transcript = self._capture_command(buffered or stream, input_rate, previous)
+                                if transcript is None or self.turn.cancel.is_set() or self.muted:
                                     continue
                                 if not transcript:
                                     self.turn.cancel.set()

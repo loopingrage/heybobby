@@ -39,6 +39,20 @@ const DEFAULT_QA_SCENARIOS = [
     ],
   },
   {
+    id: 'continuous-wake',
+    title: 'Quick command in one breath (continuous wake enabled)',
+    category: 'core_voice',
+    enabled: false,
+    expected: [
+      'Bobby hears the entire question without a pause after the wake phrase',
+      'No ascending wake chime overlaps the question and Bobby answers the time once',
+    ],
+    steps: [
+      { type: 'speak', text: 'Hey Bobby what time is it?', waitAfterSec: 8 },
+      { type: 'screenshot', label: '01-quick-reply' },
+    ],
+  },
+  {
     id: 'morning-skip-and-stop',
     title: 'Start My Day: Voice Skip & Instant Stop Sync',
     category: 'morning_routine',
@@ -373,6 +387,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
       [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
@@ -472,6 +487,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
       [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
@@ -582,7 +598,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
             // Wait cleanly until Bobby enters LISTENING (and chime finishes!) before speaking the command
             await runSSHCommand(
               ssh,
-              'for _i in $(seq 1 20); do curl -s http://localhost:8080/api/state | grep -q \'"state": "LISTENING"\' && break; sleep 0.15; done; sleep 0.35'
+              'for _i in $(seq 1 20); do curl -s http://localhost:8080/api/state | grep -q \'"state": "LISTENING"\' && break; sleep 0.15; done; sleep 0.85'
             );
             if (step.captureDuring) {
               await takeRemoteShot(step.captureDuring);
