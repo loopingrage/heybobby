@@ -401,6 +401,7 @@ function hudDeploymentFiles(home, sources) {
 
 function loadPiSourceFiles() {
   return {
+    'bobby_turns.py': fs.readFileSync(path.join(PI_DIR, 'bobby_turns.py'), 'utf8'),
     'bobby_activity.py': fs.readFileSync(path.join(PI_DIR, 'bobby_activity.py'), 'utf8'),
     'bobby_engine.py': fs.readFileSync(path.join(PI_DIR, 'bobby_engine.py'), 'utf8'),
     'open-bobby.sh': fs.readFileSync(path.join(PI_DIR, 'open-bobby.sh'), 'utf8'),
@@ -576,6 +577,7 @@ app.post('/api/stream-step', async (req, res) => {
           ? hudDeploymentFiles(home, sources)
           : {
               [`${home}/bobby/.env`]: envContent,
+              [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
               [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
               [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
               [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],

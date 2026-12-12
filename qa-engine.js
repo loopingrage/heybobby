@@ -372,6 +372,8 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const home = homeRes.stdout.trim();
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
+      [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
       ...hudDeploymentFiles(home, sources),
@@ -469,6 +471,8 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const home = homeRes.stdout.trim();
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
+      [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
       ...hudDeploymentFiles(home, sources),

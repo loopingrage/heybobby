@@ -117,7 +117,7 @@ function scannerControls(dex, root, api, load) {
   }
   function report() {
     api.reportState({ currentPokemon:current?.label, pokedexId:current?.id,
-      favoriteIds:favorites.map(s=>dex.exact.get(dex.normalize(s))?.id), choiceCount:choices.length });
+      favoriteIds:favorites.map(s=>dex.exact.get(dex.normalize(s))?.id), choiceCount:choices.length, options:choices.map(c=>c.label) });
   }
   function close() {
     panel.hidden = true;
@@ -216,7 +216,7 @@ function scannerControls(dex, root, api, load) {
       return;
     }
     if (!choices.length) button(grid,'Teach Bobby',()=>teach());
-    add(panel,'p',choices.length>1 ? 'Tap a card or say “Hey Bobby, the second one”.' : choices.length ? 'Tap to open this card.' : 'Try a Pokédex number or add a shortcut.');
+    add(panel,'p',choices.length>1 ? 'Tap a card or say “Hey Bobby, number two”.' : choices.length ? 'Tap to open this card.' : 'Try a Pokédex number or add a shortcut.');
   }
   function scan(query) {
     latest = String(query).trim().slice(0,64);
@@ -225,7 +225,8 @@ function scannerControls(dex, root, api, load) {
     show(result.choices,result.choices.length ? 'Which one did you mean?' : 'I missed that name');
     return {success:false, choices:choices.map(c=>c.label)};
   }
-  function select(index) {
+  function select(index,expected) {
+    if (expected && choices[index]?.label !== expected) return {success:false};
     return choices[index] ? choose(choices[index]) : {success:false};
   }
   button(root.querySelector('.rotom-chips'),'Family',()=>{

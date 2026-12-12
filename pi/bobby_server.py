@@ -228,6 +228,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             if write:
                 RUNTIME.log("speaker", status="muted" if "[MUTED]" in volume else "audible")
             if volume.startswith("Volume:"):
+                RUNTIME.assistant.speaker_muted = "[MUTED]" in volume
+                if RUNTIME.assistant.speaker_muted:
+                    RUNTIME.assistant.interrupt_dialogue("speaker muted")
                 return self._send_json({"ok": True, "muted": "[MUTED]" in volume})
         except (OSError, subprocess.SubprocessError):
             pass
@@ -636,6 +639,12 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             event = body.get("event")
             if event not in ("tap", "change", "submit", "page", "card", "choices", "playback", "view", "alarm"):
                 return self._send_json({"ok": False}, 400)
+            if event in ("tap", "change", "submit", "view") and body.get("control") not in ("cornerBrand","followUpBtn","talkCard"):
+                RUNTIME.assistant.interrupt_dialogue("touch" if event != "view" else "reload")
+            if event == "playback":
+                RUNTIME.assistant.media_active = body.get("status") == "active"
+                if RUNTIME.assistant.media_active and RUNTIME.assistant.turn.depth:
+                    RUNTIME.assistant.interrupt_dialogue("playback")
             fields = {k: body[k] for k in ("input", "control", "app", "page", "subject", "number", "choices", "status") if k in body}
             return self._send_json({"ok": RUNTIME.log(event, **fields)})
 
@@ -644,7 +653,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             RUNTIME.log("request", action=req_path[5:], kind=body.get("kind"), status=body.get("ringing"))
         if req_path == "/api/trigger":
             if RUNTIME.assistant.muted:
-                RUNTIME.assistant.set_muted(False)
+                return self._send_json({"ok": False, "error": "Mic is off"}, 409)
             RUNTIME.assistant.trigger_manual_listen()
             return self._send_json({"ok": True})
 
@@ -836,6 +845,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": str(e)}, 500)
 
         if req_path == "/api/stop-speaking":
+            RUNTIME.assistant.interrupt_dialogue("stop")
             RUNTIME.assistant.stop_speaking()
             return self._send_json({"ok": True})
 
@@ -990,6 +1000,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             return self._send_json({"ok": True})
 
         if req_path == "/api/exit":
+            RUNTIME.assistant.interrupt_dialogue("exit")
             RUNTIME.assistant.set_ringing(False)
             self._send_json({"ok": True})
             def _close_kiosk():

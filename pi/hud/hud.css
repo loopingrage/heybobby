@@ -3055,3 +3055,11 @@ body:has(#speakerBtn:not([hidden])) .media-dock {max-width:calc(100vw - 460px)}
 .ring-actions button {min-width:156px;min-height:62px;border:none;border-radius:17px;
   box-shadow:none;background:var(--surface);color:var(--text);font-size:20px}
 .ring-meta-pill {background:none;border:none;color:var(--text-dim)}
+
+.bobby-halo-pill.follow {overflow:hidden;border-color:#88e1cd;letter-spacing:.02em;font-size:15px}
+.bobby-halo-pill.follow::after {
+  content:"";position:absolute;inset:auto 0 0;height:3px;background:#88e1cd;
+  transform-origin:left;animation:reply-window var(--window) linear forwards;
+}
+@keyframes reply-window { to {transform:scaleX(0)} }
+@media (prefers-reduced-motion:reduce) {.bobby-halo-pill.follow::after {animation:none}}

@@ -6,7 +6,7 @@
   function observeControls(send) {
     for (const type of ['click','change','submit']) document.addEventListener(type, e => {
       if (!e.isTrusted) return;
-      const el = e.target.closest('button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
+      const el = e.target.closest('#cornerBrand,#talkCard,button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
       const id = el.id || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
       send({ event:type==='click'?'tap':type, input:e.pointerType || (type==='click' && e.detail ? 'pointer':'controls'),
         control:id + (el.parentElement?.children.length>1 && !el.id ? '#'+(1+[...el.parentElement.children].indexOf(el)) : '') });
@@ -480,7 +480,18 @@
     );
   }
 
+  let inFollowUp = false;
   function setVisualState(state, subtitle, muted) {
+    const follow = state==='LISTENING' && String(subtitle).startsWith('follow:');
+    if (state!=='THINKING') inFollowUp = follow;
+    const [,mode,seconds] = follow ? subtitle.split(':') : [];
+    const hint = {choose:'Say a name or number',confirm:'Say yes or no',answer:'Your turn',
+      explore:'Listening for a follow-up',hearing:'Listening…'}[mode];
+    if (follow || state==='IDLE' || state==='MUTED') {
+      for (const frame of document.querySelectorAll('.custom-app-frame')) {
+        frame.contentWindow?.postMessage({type:'bobbyListening',hint:hint || ''},'*');
+      }
+    }
     const prevState = appState;
     appState = state || 'IDLE';
     if (typeof muted === 'boolean') isMuted = muted;
@@ -515,10 +526,16 @@
       if (haloPill && haloLabel) {
         const showPill = appState === 'LISTENING' || appState === 'THINKING';
         haloPill.classList.toggle('visible', showPill && (appCoverOpen || appState === 'LISTENING'));
-        haloLabel.textContent = appState === 'LISTENING' ? 'LISTENING… SPEAK NOW' : 'THINKING…';
+        haloPill.classList.toggle('follow', Boolean(follow && Number(seconds)));
+        haloPill.style.setProperty('--window',(Number(seconds)||0)+'s');
+        haloLabel.textContent = hint || (appState === 'LISTENING' ? 'LISTENING… SPEAK NOW' : 'THINKING…');
       }
     }
 
+    if (inFollowUp || (scannerVisible() && (appState === 'LISTENING' || appState === 'THINKING'))) {
+      closeOverlay();
+      return;
+    }
     if (appState === 'LISTENING' || appState === 'THINKING' || appState === 'ERROR') {
       clearTimeout(autoDismissTimer);
       $('listenStateTag').textContent = cfg.tag;
@@ -1590,8 +1607,8 @@
 
   let voicePausedMedia = null;
 
+  let previousPlayback;
   function notifyParentMediaActivity() {
-    if (!IS_EMBEDDED) return;
     const anyActive = Boolean(
       bobbyMedia.active ||
       bobbyMedia.loading ||
@@ -1605,6 +1622,11 @@
       (typeof wakeAtmosphereNodes !== 'undefined' && wakeAtmosphereNodes) ||
       activeRing
     );
+    if (previousPlayback!==anyActive) {
+      previousPlayback = anyActive;
+      activity('playback',{status:anyActive?'active':'idle'});
+    }
+    if (!IS_EMBEDDED) return;
     window.parent.postMessage(
       {
         type: 'bobbyMediaActivityChanged',
@@ -4705,6 +4727,17 @@
     frame.contentWindow?.postMessage(reply, '*');
   }
 
+  // Tool handlers return a description of the next turn. Only the engine may open a mic.
+  function conversationTools() {
+    const say = spoken=>({mode:'complete',spoken});
+    return {
+      say, complete:say,
+      ask:spoken=>({mode:'answer',spoken}),
+      choose:(spoken,choices)=>({mode:'choose',spoken,choices:choices.slice(0,3)}),
+      confirm:spoken=>({mode:'confirm',spoken}),
+      present:spoken=>({mode:'explore',spoken})
+    };
+  }
   function buildAppSrcDoc(app) {
     const fontUrl = new URL('./noto-emoji.woff2', location.href).href;
     const safeCss = String(app.css || '');
@@ -4798,6 +4831,14 @@
         window.parent.postMessage({ type: 'bobbyInnerToolResult', requestId, appId: __appId, tool: toolName, result: lastResult, error: errMsg }, '*');
       }
     });
+    window.addEventListener('message',ev=>{
+      if (ev.source!==parent || ev.data?.type!=='bobbyListening') return;
+      const hint=document.querySelector('.dex-lesson:not([hidden]) > p:last-child');
+      if (hint && document.querySelector('.dex-options button img, .dex-options div button')) {
+        if (!hint.dataset.rest) hint.dataset.rest=hint.textContent;
+        hint.textContent=ev.data.hint || hint.dataset.rest;
+      }
+    });
     const saved = new Map(${savedValues(app.id)});
     let serial = 0;
     const lookups = new Map();
@@ -4818,6 +4859,7 @@
       else pending.resolve(data);
     });
     window.api = {
+      ...(${conversationTools.toString()})(),
       accent: ${JSON.stringify(accent)},
       save(key, val) {
         const value = JSON.stringify(val);
@@ -4955,6 +4997,7 @@
             return fallback;
           }
         },
+        ...conversationTools(),
         onClockTick(fn) {
           if (typeof fn === 'function') {
             clockTickListeners.add(fn);
@@ -5321,6 +5364,8 @@
             if (d.ageFilter) userProfileConfig.ageFilter = d.ageFilter;
             syncUserProfileSettingsUi();
             refreshScannerState();
+            previousPlayback = undefined;
+            notifyParentMediaActivity();
             if (d.cards) { cardsData = d.cards; deviceCardsReady = true; }
             renderAllCards();
             if (d.latestResponse) renderResponseSummary(d.latestResponse, false);
