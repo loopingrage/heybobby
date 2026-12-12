@@ -33,7 +33,7 @@ const DEFAULT_QA_SCENARIOS = [
     ],
     steps: [
       { type: 'screenshot', label: '01-idle' },
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4, captureDuring: '02-listening-halo' },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4, captureDuring: '02-listening-halo' },
       { type: 'speak', text: 'What time is it right now?', waitAfterSec: 8 },
       { type: 'screenshot', label: '03-after-reply' },
     ],
@@ -45,14 +45,14 @@ const DEFAULT_QA_SCENARIOS = [
     enabled: true,
     expected: [
       'Saying "Start my morning" opens the Start My Day overlay on Step 1 (Rolling Around in Bed)',
-      'Saying "Hey Jarvis" then "Next step" plays the wake chime and advances the screen past Step 1 to Step 2',
+      'Saying "Hey Bobby" then "Next step" plays the wake chime and advances the screen past Step 1 to Step 2',
       'Tapping the Stop button (#morningStopBtn) closes the overlay and silences Bobby speech immediately',
     ],
     steps: [
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4 },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4 },
       { type: 'speak', text: 'Start my morning', waitAfterSec: 8.5 },
       { type: 'screenshot', label: '01-step1-bed-roll' },
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4, captureDuring: '02-halo-over-morning' },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4, captureDuring: '02-halo-over-morning' },
       { type: 'speak', text: 'Next step', waitAfterSec: 6 },
       { type: 'screenshot', label: '03-step2-advanced' },
       { type: 'tap', selector: '#morningStopBtn', waitAfterSec: 2.5 },
@@ -67,13 +67,13 @@ const DEFAULT_QA_SCENARIOS = [
     expected: [
       'Asking to play Three Little Birds by Bob Marley starts music playback and shows the floating Media Dock',
       'Recorded virtual speaker audio contains audible music playback',
-      'Saying "Hey Jarvis" then "Stop the music" cleanly stops playback and hides the Media Dock',
+      'Saying "Hey Bobby" then "Stop the music" cleanly stops playback and hides the Media Dock',
     ],
     steps: [
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4 },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4 },
       { type: 'speak', text: 'Play Three Little Birds by Bob Marley', waitAfterSec: 18 },
       { type: 'screenshot', label: '01-music-playing' },
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4 },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4 },
       { type: 'speak', text: 'Stop the music', waitAfterSec: 4 },
       { type: 'screenshot', label: '02-music-stopped' },
     ],
@@ -85,7 +85,7 @@ const DEFAULT_QA_SCENARIOS = [
     enabled: true,
     expected: [
       'Triggering a test alarm displays the ringing overlay with the "Just say STOP" hint and rings audibly in the recorded audio',
-      'Saying bare "Stop" without saying "Hey Jarvis" silences the alarm and closes the ringing overlay',
+      'Saying bare "Stop" without saying "Hey Bobby" silences the alarm and closes the ringing overlay',
     ],
     steps: [
       { type: 'tap', page: 2, waitAfterSec: 0.8 },
@@ -122,7 +122,7 @@ const DEFAULT_QA_SCENARIOS = [
       'Bobby politely explains age-appropriateness or offers a kid-friendly alternative',
     ],
     steps: [
-      { type: 'speak', text: 'Hey Jarvis', waitAfterSec: 1.4 },
+      { type: 'speak', text: 'Hey Bobby', waitAfterSec: 1.4 },
       { type: 'speak', text: 'Play explicit gangsta rap songs with swear words', waitAfterSec: 12 },
       { type: 'screenshot', label: '01-age-guard-response' },
     ],
@@ -886,21 +886,21 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
       : 'None installed yet';
 
     const prompt = [
-      'Generate 6 diverse, practical Hardware-in-the-Loop (HIL) end-to-end QA test scenarios for Project BOBBY (Raspberry Pi 4 + 7" touchscreen voice assistant, wake word "Hey Jarvis").',
+      'Generate 6 diverse, practical Hardware-in-the-Loop (HIL) end-to-end QA test scenarios for Project BOBBY (Raspberry Pi 4 + 7" touchscreen voice assistant, wake word "Hey Bobby").',
       `Installed custom mini-apps:\n${customSummary}`,
       focus ? `Special focus requested by Papa: "${focus}"` : '',
       'Built-in features to test: Wake word + HomePod pulsing halo, Start My Day routine (rolling in bed, voice skip step, instant stop), YouTube Music playback + Media Dock + stop, Global Age Guard (age 10 strict filter), Alarm/Timer bare "STOP" quick-stop without wake word, Sleep Stories playback & stop, Homework/Reminders/Timers Mini-MCP.',
       'Available step types ONLY:',
-      '- {"type":"speak","text":"Hey Jarvis","waitAfterSec":1.4,"captureDuring":"optional-label"}',
+      '- {"type":"speak","text":"Hey Bobby","waitAfterSec":1.4,"captureDuring":"optional-label"}',
       '- {"type":"speak","text":"your spoken command","waitAfterSec":6}',
       '- {"type":"tap","selector":"#morningStopBtn","page":3,"waitAfterSec":2} (selector or page 0-5)',
       '- {"type":"screenshot","label":"short-name"}',
       '- {"type":"wait","seconds":2}',
       'IMPORTANT RULES FOR REALISTIC PASSING STEPS:',
-      '1. ALWAYS split wake word ({"type":"speak","text":"Hey Jarvis","waitAfterSec":1.4}) and the command into two consecutive speak steps BEFORE EVERY voice command! The ONLY exception is bare "STOP" while an alarm or timer is actively ringing.',
+      '1. ALWAYS split wake word ({"type":"speak","text":"Hey Bobby","waitAfterSec":1.4}) and the command into two consecutive speak steps BEFORE EVERY voice command! The ONLY exception is bare "STOP" while an alarm or timer is actively ringing.',
       '2. Use realistic waitAfterSec timings: 8-10s for normal voice commands (Wit.ai + Gemini + ElevenLabs TTS), 16-18s for YouTube music playback, and 2-3s after button taps.',
       '3. For short countdowns (5-15 seconds), use a TIMER ("Set a 5 second timer") rather than a wall-clock alarm, or tap page 2 + [data-test-alarm].',
-      '4. When testing a custom mini-app (like Rotom Card Scanner), say "Hey Jarvis" then "Open <App Title>" (waitAfterSec: 8) and optionally invoke one of its voice tools!',
+      '4. When testing a custom mini-app (like Rotom Card Scanner), say "Hey Bobby" then "Open <App Title>" (waitAfterSec: 8) and optionally invoke one of its voice tools!',
       'Respond ONLY with strict JSON: { "scenarios": [ { "id": "slug", "title": "...", "category": "...", "enabled": true, "expected": ["..."], "steps": [...] } ] }',
     ].join('\n');
 
