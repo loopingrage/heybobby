@@ -28,6 +28,22 @@
     <span id="mutedPill" class="muted-pill">MUTED</span>
   </div>
 
+  <!-- PERSISTENT FLOATING MEDIA PLAYER DOCK (ALWAYS VISIBLE WHEN MUSIC / AUDIO IS ACTIVE) -->
+  <div id="mediaDock" class="media-dock" aria-label="Media Player Controls">
+    <div id="mediaDockEq" class="media-dock-eq" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <div class="media-dock-meta">
+      <div id="mediaDockTitle" class="media-dock-title">Now Playing</div>
+      <div id="mediaDockSub" class="media-dock-sub">YouTube Music</div>
+    </div>
+    <div class="media-dock-controls">
+      <button id="mediaDockToggleBtn" class="media-dock-btn" type="button" title="Pause / Resume">⏸</button>
+      <button id="mediaDockNextBtn" class="media-dock-btn" type="button" title="Next Track">⏭</button>
+      <button id="mediaDockStopBtn" class="media-dock-btn danger" type="button" title="Stop Audio">⏹</button>
+    </div>
+  </div>
+
   <button id="menuFab" class="menu-fab" type="button" aria-label="Open Settings Menu">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
       <line x1="4" y1="7" x2="20" y2="7" />
@@ -62,11 +78,14 @@
 
           <div class="live-pills">
             <div id="nextAlarmPill" class="ambient-pill" style="display: none;">⏰ <span id="nextAlarmText"></span></div>
+            <div id="snoozeStatusPill" class="ambient-pill snooze-pill" style="display: none;">😴 <span id="snoozeStatusText"></span></div>
             <div id="liveTimerPill" class="live-timer-pill" title="Tap to view Timers">
               <span>⏱️</span>
               <span id="liveTimerVal">00:00</span>
               <span id="liveTimerLabel" style="font-size:0.74rem; opacity:0.85;"></span>
             </div>
+            <button id="startDayHomePill" class="ambient-pill morning-pill" type="button" title="Launch Start My Day Morning Routine">☀️ Start My Day</button>
+            <button id="sleepHomePill" class="ambient-pill sleep-pill" type="button" title="Open Sleep Stories">🌙 Sleep</button>
           </div>
 
           <div id="homeClockMods" class="card-mods-slot"></div>
@@ -152,6 +171,7 @@
               <span>Timers</span>
               <span class="count-chip">Voice or Tap</span>
             </div>
+            <button id="simQuick5sTimerBtn" class="sim-test-pill" type="button" style="display:none;" title="Simulator shortcut: start a 5-second countdown timer">⚡ +5s Test</button>
           </div>
           <div class="timer-grid">
             <button class="timer-btn" data-quick-timer="1" type="button">+1m</button>
@@ -178,8 +198,176 @@
       </div>
     </section>
 
-    <!-- PAGE 4: MYLES'S CUSTOM APPS & CARDS (BUILT WITH GEMINI!) -->
+    <!-- PAGE 4: START MY DAY MORNING ROUTINE -->
     <section class="page" data-page="3">
+      <div class="page-grid-2 morning-grid">
+        <div id="morningCard" class="section-card morning-seq-card">
+          <div class="section-head" style="gap:8px;">
+            <div class="section-title" style="color: #fde047; font-size:1.02rem; white-space:nowrap;">
+              <span>☀️ Start My Day</span>
+              <span id="morningTotalChip" class="count-chip">0 steps</span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+              <button id="morningQuickDemoBtn" class="add-pill-btn" type="button" style="height:32px; padding:0 11px; font-size:0.76rem; white-space:nowrap;" title="Test the whole routine at fast-forward speed (8–10s per timed step)">⚡ Test</button>
+              <button id="startMorningBtn" class="morning-play-btn" type="button">▶ Start</button>
+            </div>
+          </div>
+          <div id="morningStepsList" class="scroll-list"></div>
+          <div id="morningMods" class="card-mods-slot"></div>
+        </div>
+
+        <div class="section-card morning-tools-card">
+          <div class="section-head" style="margin-bottom:10px;">
+            <div class="section-title" style="color: #7dd3fc;">
+              <span>Build Sequence</span>
+              <span class="count-chip">Any Order • Repeats OK</span>
+            </div>
+          </div>
+
+          <div class="morning-add-grid">
+            <button class="morning-add-btn" data-add-morning="bed_roll" type="button">
+              <span class="m-ico">🛏️</span>
+              <span class="m-lbl">Bed Roll</span>
+              <span class="m-sub">Cozy timer</span>
+            </button>
+            <button class="morning-add-btn" data-add-morning="music" type="button">
+              <span class="m-ico">🎵</span>
+              <span class="m-lbl">Music</span>
+              <span class="m-sub">Stream beats</span>
+            </button>
+            <button class="morning-add-btn" data-add-morning="news" type="button">
+              <span class="m-ico">📰</span>
+              <span class="m-lbl">Kid News</span>
+              <span class="m-sub">Bobby reads</span>
+            </button>
+            <button class="morning-add-btn" data-add-morning="joke" type="button">
+              <span class="m-ico">😂</span>
+              <span class="m-lbl">Jokes</span>
+              <span class="m-sub">1–5 jokes</span>
+            </button>
+            <button class="morning-add-btn full" data-add-morning="message" type="button">
+              <span class="m-ico">💬</span>
+              <span class="m-lbl">Custom Message</span>
+              <span class="m-sub">Bobby speaks your personal hype note!</span>
+            </button>
+          </div>
+
+          <div class="morning-music-box">
+            <div class="morning-music-head">
+              <span>🎧 Default Music Source</span>
+              <button id="musicPreviewBtn" class="mini-pill-btn" type="button">▶ Test Music</button>
+            </div>
+            <div class="morning-music-row">
+              <select id="morningMusicProvider" aria-label="Music provider">
+                <option value="radio">📻 Free Kid-Friendly Radio</option>
+                <option value="radiobrowser">🌍 Search Live Stations</option>
+                <option value="ytmusic">▶️ YouTube Music (yt-dlp)</option>
+                <option value="lofi_synth">🎹 Offline Lo-Fi Synth</option>
+              </select>
+              <select id="morningStationSelect" aria-label="Music station"></select>
+            </div>
+            <div id="morningMusicExtraRow" class="morning-music-extra" style="display:none;">
+              <input id="morningMusicQuery" type="text" placeholder="Search kid pop, lofi, gaming..." />
+              <button id="morningMusicSearchBtn" class="mini-pill-btn" type="button">Search</button>
+            </div>
+            <div id="morningMusicStatus" class="morning-music-status">Commercial-free SomaFM streams work out of the box!</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 5: SLEEP STORIES (SOOTHING NARRATION + AMBIENT SOUNDSCAPES + AI DREAM BUILDER) -->
+    <section class="page" data-page="4">
+      <div class="page-grid-2 sleep-grid">
+        <div id="sleepCard" class="section-card sleep-lib-card">
+          <div class="section-head" style="gap:8px; margin-bottom:10px;">
+            <div class="section-title" style="color: #c4b5fd; font-size:1.02rem; white-space:nowrap;">
+              <span>🌙 Sleep Stories</span>
+              <span id="sleepCountChip" class="count-chip">6 stories</span>
+            </div>
+            <button id="sleepPregenBtn" class="add-pill-btn sleep-pregen-btn" type="button" title="Pre-generate soothing slow-cadence ElevenLabs MP3 audio for all built-in stories so they play instantaneously!">⚡ Pre-Gen Audio</button>
+          </div>
+          <div id="sleepPregenStatus" class="sleep-pregen-status" style="display:none;"></div>
+          <div id="sleepStoriesList" class="scroll-list"></div>
+          <div id="sleepMods" class="card-mods-slot"></div>
+        </div>
+
+        <div class="section-card sleep-builder-card">
+          <div class="section-head" style="margin-bottom:8px;">
+            <div class="section-title" style="color: #93c5fd; font-size:1rem;">
+              <span>✨ Dream Story Builder</span>
+              <span class="count-chip">AI + Soundscapes</span>
+            </div>
+          </div>
+
+          <form id="sleepGenForm" class="sleep-gen-form">
+            <input id="sleepPromptInput" type="text" placeholder="What cozy dream adventure tonight? (e.g. Cloud ship over Saturn...)" />
+            <div class="sleep-idea-row">
+              <button class="sleep-idea-chip" data-sleep-idea="Drifting in a cozy wooden airship over glowing cloud islands at twilight" type="button">☁️ Cloud Airship</button>
+              <button class="sleep-idea-chip" data-sleep-idea="A quiet snowed-in treehouse cabin with hot cocoa and glowing fireflies" type="button">❄️ Snowy Cabin</button>
+              <button class="sleep-idea-chip" data-sleep-idea="Floating peacefully on a giant sleepy Snorlax under the northern lights" type="button">✨ Sleepy Snorlax</button>
+            </div>
+            <div class="sleep-gen-controls">
+              <select id="sleepLengthSelect" aria-label="Story length">
+                <option value="short">Short (~2 min)</option>
+                <option value="medium" selected>Medium (~4 min)</option>
+                <option value="long">Long (~7 min)</option>
+              </select>
+              <button id="sleepGenBtn" class="sleep-create-btn" type="submit">✨ Create &amp; Play</button>
+            </div>
+          </form>
+
+          <div class="sleep-audio-box">
+            <div class="sleep-audio-head">
+              <span>🎧 Soothing Voice &amp; Soundscape</span>
+              <button id="sleepAmbientPreviewBtn" class="mini-pill-btn" type="button">▶ Test Soundscape</button>
+            </div>
+            <div class="sleep-audio-grid">
+              <div>
+                <label class="sleep-mini-label">Narrator (Slow Cadence)</label>
+                <select id="sleepVoiceSelect" aria-label="Soothing narrator voice">
+                  <option value="nPczCjzI2devNBz1zQrb">🎙️ Brian (Warm Classic)</option>
+                  <option value="JBFqnCBsd6RMkjVDRZzb">🎙️ George (Gentle British)</option>
+                  <option value="pqHfZKP75CvOlQylNhV4">🎙️ Bill (Fireside Calm)</option>
+                  <option value="EXAVITQu4vr4xnSDxMaL">🎙️ Sarah (Soft Soothing)</option>
+                  <option value="onwK4e9ZLuTAKqWW03F9">🎙️ Daniel (Late-Night Calm)</option>
+                  <option value="bobby">🤖 Bobby (Slow Bedtime)</option>
+                </select>
+              </div>
+              <div>
+                <label class="sleep-mini-label">Background Soundscape</label>
+                <select id="sleepSoundscapeSelect" aria-label="Ambient soundscape">
+                  <option value="rain_cabin">🌧️ Rain &amp; Distant Thunder</option>
+                  <option value="starship_hum">🚀 Gentle Starship Drift</option>
+                  <option value="ocean_waves">🌊 Midnight Ocean Waves</option>
+                  <option value="forest_night">🌲 Campfire &amp; Night Crickets</option>
+                  <option value="lullaby_music">🎹 Dreamy Music Box</option>
+                  <option value="none">🔇 Voice Only</option>
+                </select>
+              </div>
+            </div>
+            <div class="sleep-audio-grid" style="align-items:center;">
+              <div>
+                <label class="sleep-mini-label">Drift Soundscape After Story</label>
+                <select id="sleepAfterTimerSelect" aria-label="After story soundscape timer">
+                  <option value="0">Stop when story ends</option>
+                  <option value="5" selected>+5 min gentle drift</option>
+                  <option value="15">+15 min gentle drift</option>
+                  <option value="30">+30 min gentle drift</option>
+                </select>
+              </div>
+              <div>
+                <label class="sleep-mini-label">Background Volume</label>
+                <input id="sleepAmbVolRange" type="range" min="0" max="100" value="42" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 6: MYLES'S CUSTOM APPS & CARDS (BUILT WITH GEMINI!) -->
+    <section class="page" data-page="5">
       <div id="customAppsGrid" class="custom-apps-grid"></div>
     </section>
 
@@ -189,8 +377,10 @@
   <nav id="pagerDots" class="pager-dots" aria-label="Pages">
     <button class="page-dot active" data-goto="0" type="button"><span class="pip"></span>Home</button>
     <button class="page-dot" data-goto="1" type="button"><span class="pip"></span>Quests</button>
-    <button class="page-dot" data-goto="2" type="button"><span class="pip"></span>Alarms &amp; Timers</button>
-    <button class="page-dot" data-goto="3" type="button"><span class="pip"></span>★ My Apps</button>
+    <button class="page-dot" data-goto="2" type="button"><span class="pip"></span>Alarms</button>
+    <button class="page-dot" data-goto="3" type="button"><span class="pip"></span>☀️ Morning</button>
+    <button class="page-dot" data-goto="4" type="button"><span class="pip"></span>🌙 Sleep</button>
+    <button class="page-dot" data-goto="5" type="button"><span class="pip"></span>★ My Apps</button>
   </nav>
 
   <!-- FULL-FOCUS VOICE & RESPONSE SUMMARY OVERLAY -->
@@ -274,6 +464,27 @@
 
     <div class="setting-group">
       <div class="setting-row">
+        <div>
+          <div class="setting-label">🎂 User Birthday &amp; Age</div>
+          <div id="settingsAgeLabel" class="setting-sub">Age 10 • Global safety math</div>
+        </div>
+        <input id="settingsBirthdayInput" type="date" value="2015-12-28" style="height:32px; border-radius:8px; border:1px solid var(--border-bright); background:rgba(15,22,41,0.9); color:var(--text); padding:0 6px; font-size:0.74rem;" />
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">🛡️ Music &amp; Content Filter</div>
+          <div class="setting-sub">Checks age ratings before playing</div>
+        </div>
+        <select id="settingsAgeFilterSelect" style="height:32px; border-radius:8px; border:1px solid var(--border-bright); background:rgba(15,22,41,0.9); color:var(--text); padding:0 6px; font-size:0.74rem;">
+          <option value="strict">Strict</option>
+          <option value="moderate">Moderate</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-row">
         <div class="setting-sub">Wake Word</div>
         <div id="settingsWake" style="font-family:var(--font-mono); font-size:0.8rem; font-weight:700;">Hey Bobby</div>
       </div>
@@ -299,21 +510,113 @@
     </form>
   </div>
 
-  <!-- ALARM / TIMER RINGING OVERLAY -->
+  <!-- ALARM / TIMER / REMINDER RINGING OVERLAY -->
   <div id="ringOverlay" class="ring-overlay">
-    <div style="font-size:3.2rem;">⚡⏰⚡</div>
+    <div id="ringEmoji" style="font-size:3.1rem;">⚡⏰⚡</div>
     <div id="ringTitle" class="ring-title">TIMER COMPLETE</div>
     <div id="ringSub" style="color:var(--text-dim); font-size:1.1rem;">Bobby-Dex Alert</div>
-    <button id="ringDismissBtn" class="ring-dismiss" type="button">DISMISS</button>
+    <div id="ringSoundMeta" class="ring-meta-pill" style="display:none;"></div>
+    <div id="ringMathBox" class="ring-math-box" style="display:none;">
+      <div class="ring-math-label">🧮 Solve to wake up &amp; dismiss!</div>
+      <div id="ringMathPrompt" class="ring-math-prompt">7 × 6 = ?</div>
+      <div id="ringMathChoices" class="ring-math-choices"></div>
+    </div>
+    <div class="ring-actions">
+      <button id="ringSnoozeBtn" class="ring-snooze" type="button" style="display:none;">😴 SNOOZE (+5m)</button>
+      <button id="ringDismissBtn" class="ring-dismiss" type="button">DISMISS</button>
+    </div>
+    <div id="ringVoiceHint" class="ring-meta-pill" style="display:none; margin-top:4px; opacity:0.9;">🎙️ Just say <strong>"STOP"</strong> — no "Hey Bobby" needed!</div>
+  </div>
+
+  <!-- START MY DAY LIVE ROUTINE OVERLAY -->
+  <div id="morningOverlay" class="morning-overlay">
+    <div class="morning-runner-card">
+      <div class="morning-runner-top">
+        <div class="morning-runner-badge">
+          <span id="morningRunModeTag">☀️ START MY DAY</span>
+          <span id="morningRunStepCount" class="count-chip">Step 1 of 5</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="morningPauseBtn" class="sheet-btn" type="button">⏸ Pause</button>
+          <button id="morningSkipBtn" class="sheet-btn" type="button">⏭ Next Step</button>
+          <button id="morningStopBtn" class="sheet-btn danger-btn" type="button">⏹ Stop</button>
+        </div>
+      </div>
+
+      <div id="morningProgressPips" class="morning-progress-pips"></div>
+
+      <div class="morning-runner-stage">
+        <div id="morningStageIcon" class="morning-stage-icon">🛏️</div>
+        <h2 id="morningStageTitle" class="morning-stage-title">Rolling Around in Bed</h2>
+        <div id="morningStageTimer" class="morning-stage-timer">05:00</div>
+        <div id="morningStageBody" class="morning-stage-body">Cozy blanket zone... take it slow and stretch!</div>
+        <div id="morningStageEq" class="morning-stage-eq" style="display:none;"></div>
+      </div>
+
+      <div class="morning-runner-foot">
+        <span id="morningUpNext">Up next: 😂 Jokes</span>
+        <span id="morningRunHint">Say "Hey Bobby, skip step" or tap Next Step</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLEEP STORIES STARLIT FULL-FOCUS PLAYER OVERLAY -->
+  <div id="sleepOverlay" class="sleep-overlay">
+    <div id="sleepStars" class="sleep-stars" aria-hidden="true"></div>
+    <div class="sleep-player-card">
+      <div class="sleep-player-top">
+        <div class="sleep-player-badge">
+          <span>🌙 SLEEP STORY</span>
+          <span id="sleepPlaySourceTag" class="count-chip">SOOTHING TTS • 0.80×</span>
+          <span id="sleepPlaySoundTag" class="count-chip">🌧️ Rain</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="sleepDimBtn" class="sheet-btn" type="button">🌑 Dim</button>
+          <button id="sleepPauseBtn" class="sheet-btn" type="button">⏸ Pause</button>
+          <button id="sleepNextSegBtn" class="sheet-btn" type="button">⏭ Next</button>
+          <button id="sleepStopBtn" class="sheet-btn danger-btn" type="button">⏹ Stop</button>
+        </div>
+      </div>
+
+      <div id="sleepProgressPips" class="morning-progress-pips"></div>
+
+      <div class="sleep-player-stage">
+        <div id="sleepStageMoon" class="sleep-stage-moon">🌙</div>
+        <h2 id="sleepStageTitle" class="sleep-stage-title">The Midnight Cloud Starship</h2>
+        <div id="sleepStageSfx" class="sleep-stage-sfx" style="display:none;">✨ Soft wind chimes...</div>
+        <div id="sleepStageText" class="sleep-stage-text">Settle into your blankets, take a slow deep breath, and close your eyes...</div>
+        <div id="sleepDriftTimer" class="sleep-drift-timer" style="display:none;">05:00</div>
+      </div>
+
+      <div class="sleep-player-foot">
+        <span id="sleepVoiceStatus">🎙️ Calm Slow Cadence • Background soundscape active</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:0.74rem; color:var(--text-dim);">🎧 Music</span>
+          <input id="sleepOverlayVol" type="range" min="0" max="100" value="42" style="width:90px; accent-color:#a78bfa;" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AMBIENT FULL-SCREEN LISTENING HALO (HOMEPOD × APPLE INTELLIGENCE EDGE GLOW, ALWAYS ON TOP) -->
+  <div id="bobbyHalo" class="bobby-halo" aria-hidden="true">
+    <div class="bobby-halo-ring"></div>
+    <div class="bobby-halo-bloom"></div>
+    <div id="bobbyHaloPill" class="bobby-halo-pill">
+      <span class="bobby-halo-orb"></span>
+      <span id="bobbyHaloLabel">LISTENING…</span>
+    </div>
   </div>
 
   <!-- SUBTLE PREVIEW DEMO CHIP (ONLY VISIBLE IN LAPTOP PREVIEW, HIDDEN ON REAL PI) -->
   <div id="previewFabWrap" class="preview-fab-wrap">
     <div id="previewPopover" class="preview-popover">
+      <button data-demo="test-alarm" type="button">🔔 Test Next Alarm Now</button>
+      <button data-demo="timer-5s" type="button">⏱️ Start 5s Test Timer</button>
+      <button data-demo="ring-timer" type="button">⚡ Ring Timer Now</button>
       <button data-demo="listen" type="button">🎙️ Simulate Listening</button>
       <button data-demo="think" type="button">🧠 Simulate Thinking</button>
       <button data-demo="summary" type="button">⚡ Demo Pokédex Summary</button>
-      <button data-demo="timer" type="button">⏱️ Voice-Start 5m Timer</button>
       <button data-demo="idle" type="button">🏠 Return to Ambient Home</button>
     </div>
     <button id="previewFab" class="preview-fab" type="button">⚡ Preview Sim</button>

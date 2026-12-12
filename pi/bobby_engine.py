@@ -1,6 +1,8 @@
+import datetime
 import io
 import json
 import os
+import subprocess
 import threading
 import time
 import uuid
@@ -19,10 +21,48 @@ CHUNK_SAMPLES = 1280  # 80ms @ 16kHz (required by openWakeWord)
 DATA_DIR = os.path.expanduser("~/bobby/data")
 CARDS_PATH = os.path.join(DATA_DIR, "cards.json")
 
+DEFAULT_MORNING_ROUTINE = {
+    "name": "Myles's Morning Sequence",
+    "music_source": {
+        "provider": "radio",
+        "station_id": "somafm_groovesalad",
+        "station_name": "Groove Salad (Chill Morning Lo-Fi)",
+        "custom_url": "",
+        "yt_query": "Pokemon Lo-Fi morning beats",
+    },
+    "steps": [
+        {"id": "st-1", "type": "bed_roll", "minutes": 5, "label": "Rolling Around in Bed"},
+        {"id": "st-2", "type": "joke", "count": 2},
+        {"id": "st-3", "type": "music", "minutes": 4, "station_id": ""},
+        {"id": "st-4", "type": "news", "minutes": 3, "topics": "science, space, sports, cool inventions"},
+        {"id": "st-5", "type": "message", "text": "Let's crush today, Myles! Grab your backpack and let's go!"},
+    ],
+}
+
 DEFAULT_CARDS = {
     "alarms": [
-        {"id": "alm-1", "time": "07:15", "label": "Wake Up for School", "enabled": True},
-        {"id": "alm-2", "time": "20:30", "label": "Wind Down / Pack Bag", "enabled": False},
+        {
+            "id": "alm-1",
+            "time": "07:15",
+            "label": "Wake Up for School",
+            "enabled": True,
+            "sound": "poke_chime",
+            "snooze_minutes": 5,
+            "max_snoozes": 3,
+            "snooze_behavior": "standard",
+            "run_morning_routine": True,
+        },
+        {
+            "id": "alm-2",
+            "time": "20:30",
+            "label": "Wind Down / Pack Bag",
+            "enabled": False,
+            "sound": "retro_arcade",
+            "snooze_minutes": 5,
+            "max_snoozes": 2,
+            "snooze_behavior": "standard",
+            "run_morning_routine": False,
+        },
     ],
     "timers": [],
     "homework": [
@@ -30,10 +70,18 @@ DEFAULT_CARDS = {
         {"id": "hw-2", "title": "Solar System Slide Deck", "subject": "Science", "due": "Friday", "done": False},
     ],
     "reminders": [
-        {"id": "rem-1", "text": "Plug in USB mic & test 'Hey Bobby'", "time_hint": "Today", "done": False},
-        {"id": "rem-2", "text": "Bring gym shoes for PE", "time_hint": "Tomorrow AM", "done": False},
+        {"id": "rem-1", "text": "Plug in USB mic & test 'Hey Bobby'", "time_hint": "Today", "alert_time": "", "sound": "bouncy_marimba", "done": False},
+        {"id": "rem-2", "text": "Bring gym shoes for PE", "time_hint": "Tomorrow AM", "alert_time": "", "sound": "robot_boop", "done": False},
     ],
     "memories": [],
+    "morning_routine": json.loads(json.dumps(DEFAULT_MORNING_ROUTINE)),
+    "sleep_data": {
+        "voice_id": "nPczCjzI2devNBz1zQrb",
+        "soundscape": "rain_cabin",
+        "after_minutes": 5,
+        "ambient_volume": 42,
+        "custom_stories": [],
+    },
 }
 
 
@@ -54,6 +102,10 @@ class CardStore:
                     loaded = json.load(f)
                 for key in ("alarms", "timers", "homework", "reminders", "memories"):
                     loaded.setdefault(key, [])
+                if not isinstance(loaded.get("morning_routine"), dict):
+                    loaded["morning_routine"] = json.loads(json.dumps(DEFAULT_MORNING_ROUTINE))
+                if not isinstance(loaded.get("sleep_data"), dict):
+                    loaded["sleep_data"] = json.loads(json.dumps(DEFAULT_CARDS["sleep_data"]))
                 return loaded
             except Exception as e:
                 print(f"[CardStore] Load warning, using defaults: {e}", flush=True)
@@ -108,11 +160,13 @@ class CardStore:
             self._save_unlocked(self._data)
         self._notify()
 
-    def add_reminder(self, text: str, time_hint="Today"):
+    def add_reminder(self, text: str, time_hint="Today", alert_time="", sound="bouncy_marimba"):
         item = {
             "id": f"rem-{uuid.uuid4().hex[:6]}",
             "text": text.strip(),
             "time_hint": (time_hint or "Today").strip(),
+            "alert_time": (alert_time or "").strip(),
+            "sound": (sound or "bouncy_marimba").strip(),
             "done": False,
         }
         with self._lock:
@@ -120,6 +174,17 @@ class CardStore:
             self._save_unlocked(self._data)
         self._notify()
         return item
+
+    def update_reminder(self, item_id: str, **fields):
+        with self._lock:
+            for item in self._data["reminders"]:
+                if item["id"] == item_id:
+                    for key in ("text", "time_hint", "alert_time", "sound"):
+                        if key in fields and fields[key] is not None:
+                            item[key] = str(fields[key]).strip()
+                    break
+            self._save_unlocked(self._data)
+        self._notify()
 
     def toggle_reminder(self, item_id: str):
         with self._lock:
@@ -136,18 +201,74 @@ class CardStore:
             self._save_unlocked(self._data)
         self._notify()
 
-    def add_alarm(self, alarm_time: str, label="Alarm"):
+    def add_alarm(
+        self,
+        alarm_time: str,
+        label="Alarm",
+        sound="poke_chime",
+        snooze_minutes=5,
+        max_snoozes=3,
+        snooze_behavior="standard",
+        run_morning_routine=False,
+    ):
         item = {
             "id": f"alm-{uuid.uuid4().hex[:6]}",
             "time": alarm_time.strip(),
             "label": (label or "Alarm").strip(),
             "enabled": True,
+            "sound": (sound or "poke_chime").strip(),
+            "snooze_minutes": max(0, int(snooze_minutes if snooze_minutes is not None else 5)),
+            "max_snoozes": max(0, int(max_snoozes if max_snoozes is not None else 3)),
+            "snooze_behavior": (snooze_behavior or "standard").strip(),
+            "run_morning_routine": bool(run_morning_routine),
         }
         with self._lock:
             self._data["alarms"].append(item)
             self._save_unlocked(self._data)
         self._notify()
         return item
+
+    def update_alarm(self, item_id: str, **fields):
+        with self._lock:
+            for item in self._data["alarms"]:
+                if item["id"] == item_id:
+                    for key in ("time", "label", "sound", "snooze_behavior"):
+                        if key in fields and fields[key] is not None:
+                            item[key] = str(fields[key]).strip()
+                    for key in ("snooze_minutes", "max_snoozes"):
+                        if key in fields and fields[key] is not None:
+                            item[key] = max(0, int(fields[key]))
+                    if "run_morning_routine" in fields and fields["run_morning_routine"] is not None:
+                        item["run_morning_routine"] = bool(fields["run_morning_routine"])
+                    break
+            self._save_unlocked(self._data)
+        self._notify()
+
+    def save_morning_routine(self, routine: dict):
+        if not isinstance(routine, dict):
+            return self._data.get("morning_routine")
+        merged = json.loads(json.dumps(DEFAULT_MORNING_ROUTINE))
+        merged["name"] = str(routine.get("name") or merged["name"])
+        if isinstance(routine.get("music_source"), dict):
+            merged["music_source"].update(routine["music_source"])
+        if isinstance(routine.get("steps"), list):
+            merged["steps"] = routine["steps"]
+        with self._lock:
+            self._data["morning_routine"] = merged
+            self._save_unlocked(self._data)
+        self._notify()
+        return merged
+
+    def save_sleep_data(self, sleep_data: dict):
+        if not isinstance(sleep_data, dict):
+            return self._data.get("sleep_data")
+        merged = json.loads(json.dumps(DEFAULT_CARDS["sleep_data"]))
+        merged.update(sleep_data)
+        with self._lock:
+            self._data["sleep_data"] = merged
+            self._save_unlocked(self._data)
+        self._notify()
+        return merged
 
     def toggle_alarm(self, item_id: str):
         with self._lock:
@@ -276,7 +397,12 @@ class CardStore:
         elif atype == "complete_homework":
             self.complete_homework(action.get("id", ""), action.get("title", ""))
         elif atype == "add_reminder" and action.get("text"):
-            self.add_reminder(action["text"], action.get("time_hint", "Today"))
+            self.add_reminder(
+                action["text"],
+                action.get("time_hint", "Today"),
+                action.get("alert_time", ""),
+                action.get("sound", "bouncy_marimba"),
+            )
         elif atype == "complete_reminder":
             self.complete_reminder(action.get("id", ""), action.get("text", ""))
         elif atype == "remember_fact" and action.get("fact"):
@@ -284,13 +410,79 @@ class CardStore:
         elif atype == "forget_fact":
             self.forget_fact(action.get("id", ""), action.get("fact", ""))
         elif atype == "add_alarm" and action.get("time"):
-            self.add_alarm(action["time"], action.get("label", "Bobby Alarm"))
+            self.add_alarm(
+                action["time"],
+                action.get("label", "Bobby Alarm"),
+                sound=action.get("sound", "poke_chime"),
+                snooze_minutes=action.get("snooze_minutes", 5),
+                max_snoozes=action.get("max_snoozes", 3),
+                snooze_behavior=action.get("snooze_behavior", "standard"),
+                run_morning_routine=bool(action.get("run_morning_routine", False)),
+            )
+        elif atype == "update_alarm":
+            needle = (action.get("label") or "").lower().strip()
+            target_id = action.get("id", "")
+            if not target_id:
+                snap = self.snapshot()
+                for a in snap.get("alarms", []):
+                    if (needle and needle in (a.get("label") or "").lower()) or not needle:
+                        target_id = a["id"]
+                        break
+            if target_id:
+                self.update_alarm(
+                    target_id,
+                    time=action.get("time"),
+                    sound=action.get("sound"),
+                    snooze_minutes=action.get("snooze_minutes"),
+                    max_snoozes=action.get("max_snoozes"),
+                    snooze_behavior=action.get("snooze_behavior"),
+                    run_morning_routine=action.get("run_morning_routine"),
+                )
         elif atype == "toggle_alarm":
             self.set_alarm_state(action.get("id", ""), action.get("label", ""), enabled=action.get("enabled"))
         elif atype == "delete_alarm":
             self.set_alarm_state(action.get("id", ""), action.get("label", ""), delete=True)
-        elif atype == "start_timer" and action.get("minutes"):
-            self.start_timer(action["minutes"], action.get("label", "Timer"))
+        elif atype == "snooze_alarm":
+            return {"type": "snooze_alarm"}
+        elif atype == "start_morning_routine":
+            return {"type": "start_morning_routine", "fast": bool(action.get("fast", False))}
+        elif atype == "stop_morning_routine":
+            return {"type": "stop_morning_routine"}
+        elif atype == "skip_morning_step":
+            return {"type": "skip_morning_step"}
+        elif atype == "set_morning_routine" and isinstance(action.get("steps"), list):
+            cur = self.snapshot().get("morning_routine") or json.loads(json.dumps(DEFAULT_MORNING_ROUTINE))
+            steps = []
+            for idx, st in enumerate(action["steps"]):
+                if isinstance(st, dict) and st.get("type"):
+                    item = dict(st)
+                    item.setdefault("id", f"st-{uuid.uuid4().hex[:6]}")
+                    steps.append(item)
+            cur["steps"] = steps
+            self.save_morning_routine(cur)
+            return {"type": "open_page", "page": 3}
+        elif atype == "play_music" and action.get("query"):
+            return {
+                "type": "play_music",
+                "query": str(action["query"]),
+                "clean_only": bool(action.get("clean_only", False)),
+                "provider": str(action.get("provider") or "ytmusic"),
+            }
+        elif atype in ("pause_music", "resume_music", "stop_music", "stop_everything", "next_track"):
+            return {"type": atype}
+        elif atype == "play_sleep_story":
+            return {
+                "type": "play_sleep_story",
+                "title": str(action.get("title") or ""),
+                "story_id": str(action.get("story_id") or ""),
+                "topic": str(action.get("topic") or ""),
+            }
+        elif atype == "stop_sleep_story":
+            return {"type": "stop_sleep_story"}
+        elif atype == "start_timer" and (action.get("minutes") or action.get("seconds")):
+            mins = float(action["minutes"]) if action.get("minutes") else (float(action["seconds"]) / 60.0)
+            lbl = action.get("label") or (f"{int(round(float(action['seconds'])))}s Timer" if action.get("seconds") and not action.get("minutes") else "Timer")
+            self.start_timer(mins, lbl)
         elif atype in ("stop_timer", "cancel_timer"):
             self.stop_timers(action.get("id", ""), action.get("label", ""))
             return {"type": "dismiss_ring"}
@@ -298,12 +490,19 @@ class CardStore:
             return {"type": "dismiss_ring"}
         elif atype == "open_page":
             page = int(action.get("page", 0))
-            return {"type": "open_page", "page": max(0, min(3, page))}
-        elif atype == "app_command" and action.get("appId") and action.get("command"):
+            return {"type": "open_page", "page": max(0, min(5, page))}
+        elif atype == "open_app":
+            return {
+                "type": "open_app",
+                "appId": str(action.get("appId") or ""),
+                "name": str(action.get("name") or action.get("title") or ""),
+            }
+        elif atype == "app_command" and (action.get("appId") or action.get("name")):
             return {
                 "type": "app_command",
-                "appId": str(action["appId"]),
-                "command": str(action["command"]),
+                "appId": str(action.get("appId") or ""),
+                "name": str(action.get("name") or ""),
+                "command": str(action.get("command") or action.get("tool") or "open"),
                 "params": action.get("params") if isinstance(action.get("params"), dict) else {},
             }
         return None
@@ -360,24 +559,50 @@ class CardStore:
             mems = snap.get("memories", [])
             return {"count": len(mems), "memories": mems}
 
+        if t == "query_morning_routine":
+            routine = snap.get("morning_routine") or DEFAULT_MORNING_ROUTINE
+            return {"routine": routine, "step_count": len(routine.get("steps", []))}
+
+        if t == "query_sleep_stories":
+            sd = snap.get("sleep_data") or DEFAULT_CARDS["sleep_data"]
+            return {
+                "soundscape": sd.get("soundscape", "rain_cabin"),
+                "voice_id": sd.get("voice_id", "nPczCjzI2devNBz1zQrb"),
+                "custom_stories": [s.get("title") for s in sd.get("custom_stories", []) if isinstance(s, dict)],
+                "builtin_stories": [
+                    "The Midnight Cloud Starship",
+                    "The Rainy Treehouse in Whispering Woods",
+                    "The Sleepy Electric Valley",
+                    "The Glass Submarine of Starlight Bay",
+                    "The Wind in the Willows (Ch. 1)",
+                    "Peter Pan (Ch. 1)",
+                ],
+            }
+
         return {"error": f"Unknown built-in tool '{tool}' on '{app_id}'"}
 
     def context_summary(self) -> str:
         snap = self.snapshot()
         now_ts = time.time()
         hw = [f"[{h['id']}] {h['title']} ({h['subject']}, due {h['due']})" for h in snap["homework"] if not h.get("done")]
-        rem = [f"[{r['id']}] {r['text']} ({r['time_hint']})" for r in snap["reminders"] if not r.get("done")]
-        alm = [f"[{a['id']}] {a['time']} - {a['label']} ({'ON' if a.get('enabled') else 'OFF'})" for a in snap["alarms"]]
+        rem = [f"[{r['id']}] {r['text']} ({r['time_hint']}, sound={r.get('sound', 'bouncy_marimba')})" for r in snap["reminders"] if not r.get("done")]
+        alm = [
+            f"[{a['id']}] {a['time']} - {a['label']} ({'ON' if a.get('enabled') else 'OFF'}, sound={a.get('sound', 'poke_chime')}, snooze={a.get('snooze_minutes', 5)}m {a.get('snooze_behavior', 'standard')})"
+            for a in snap["alarms"]
+        ]
         tmr = [
             f"[{t['id']}] {t.get('label', 'Timer')} ({max(0, int(t.get('end_ts', 0) - now_ts))}s left)"
             for t in snap.get("timers", [])
         ]
         mems = [f"[{m['id']}] {m.get('fact', '')}" for m in snap.get("memories", [])]
+        routine = snap.get("morning_routine") or DEFAULT_MORNING_ROUTINE
+        r_steps = [f"{i+1}:{s.get('type')}" for i, s in enumerate(routine.get("steps", []))]
         return (
             f"Current Homework Due: {hw or ['None']}\n"
             f"Current Reminders: {rem or ['None']}\n"
             f"Alarms: {alm or ['None']}\n"
             f"Running Timers: {tmr or ['None']}\n"
+            f"Start My Day Routine: {r_steps or ['None']}\n"
             f"Long-Term Saved Memories: {mems or ['None']}"
         )
 
@@ -469,8 +694,139 @@ def pick_input_rate(device=None) -> int:
     return 16000
 
 
-def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None):
-    """Play mono int16 or float32 PCM audio, resampling to 48kHz if ALSA rejects the rate."""
+class PipeWireInputStream:
+    """Drop-in replacement for sd.InputStream when BOBBY_QA_MODE=1, reading 16kHz mono int16 PCM
+    directly from PipeWire virtual null-sink `bobby_test_mic` via `pw-record -P stream.capture.sink=true`."""
+
+    def __init__(self, target="bobby_test_mic", samplerate=16000, blocksize=1280):
+        self.target = target
+        self.samplerate = samplerate
+        self.blocksize = blocksize
+        self.proc = None
+
+    def _spawn(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        env = dict(os.environ)
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        self.proc = subprocess.Popen(
+            [
+                "pw-record",
+                "-P", "stream.capture.sink=true",
+                "--target", self.target,
+                "--format", "s16",
+                "--rate", str(self.samplerate),
+                "--channels", "1",
+                "--raw", "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            bufsize=0,
+        )
+
+    def __enter__(self):
+        self._spawn()
+        return self
+
+    def __exit__(self, *args):
+        self.stop()
+
+    def start(self):
+        self._spawn()
+
+    def stop(self):
+        if self.proc is not None:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=1.0)
+            except Exception:
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+            self.proc = None
+
+    def read(self, frames):
+        self._spawn()
+        need = frames * 2
+        buf = bytearray()
+        while len(buf) < need:
+            chunk = self.proc.stdout.read(need - len(buf))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        if len(buf) < need:
+            buf.extend(b"\x00" * (need - len(buf)))
+        arr = np.frombuffer(bytes(buf), dtype=np.int16).reshape(-1, 1)
+        return arr, False
+
+
+def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None, cancel_event=None) -> bool:
+    """Play mono int16 or float32 PCM audio, resampling to 48kHz if ALSA rejects the rate.
+    In BOBBY_QA_MODE=1, routes cleanly to silent PipeWire sink `bobby_test_speaker` via `pw-play`.
+    Returns True if completed normally, False if interrupted by cancel_event."""
+    if cancel_event is not None and cancel_event.is_set():
+        return False
+
+    if os.getenv("BOBBY_QA_MODE", "0").strip() in ("1", "true", "yes"):
+        audio16 = pcm if pcm.dtype == np.int16 else np.clip(pcm * 32767.0, -32768, 32767).astype(np.int16)
+        env = dict(os.environ)
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        block = max(256, int(sample_rate * 0.04))
+        completed = True
+        proc = subprocess.Popen(
+            [
+                "pw-play",
+                "--target", "bobby_test_speaker",
+                "--format", "s16",
+                "--rate", str(sample_rate),
+                "--channels", "1",
+                "--raw", "-",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        try:
+            for i in range(0, len(audio16), block):
+                if cancel_event is not None and cancel_event.is_set():
+                    completed = False
+                    break
+                chunk = audio16[i : i + block]
+                try:
+                    proc.stdin.write(chunk.tobytes())
+                    proc.stdin.flush()
+                except BrokenPipeError:
+                    completed = False
+                    break
+                if on_level is not None:
+                    rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 8000.0
+                    on_level(min(1.0, max(0.0, rms)))
+                time.sleep(len(chunk) / float(sample_rate))
+        finally:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            if not completed:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+            try:
+                proc.wait(timeout=2.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            if on_level is not None:
+                on_level(0.0)
+        return completed
+
     play_rate = sample_rate
     audio = pcm
     try:
@@ -483,22 +839,24 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None)
             scaled = np.clip(audio * 32767.0, -32768, 32767).astype(np.int16)
             audio = resample_int16(scaled, sample_rate, play_rate)
 
-    if on_level is None:
-        sd.play(audio, play_rate, device=device)
-        sd.wait()
-        return
-
     block = max(256, int(play_rate * 0.04))
+    completed = True
     with sd.OutputStream(samplerate=play_rate, channels=1, dtype=audio.dtype, device=device) as out:
         for i in range(0, len(audio), block):
+            if cancel_event is not None and cancel_event.is_set():
+                completed = False
+                break
             chunk = audio[i : i + block]
             out.write(chunk.reshape(-1, 1))
-            if audio.dtype == np.int16:
-                rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 8000.0
-            else:
-                rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) * 3.0
-            on_level(min(1.0, max(0.0, rms)))
-    on_level(0.0)
+            if on_level is not None:
+                if audio.dtype == np.int16:
+                    rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 8000.0
+                else:
+                    rms = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) * 3.0
+                on_level(min(1.0, max(0.0, rms)))
+    if on_level is not None:
+        on_level(0.0)
+    return completed
 
 
 def parse_wit_response(text: str) -> str:
@@ -540,6 +898,15 @@ class BobbyAssistant:
         self._text_lock = threading.Lock()
         self._history = []
         self._entry_num = 1
+        self._ringing = False
+        self._ring_kind = ""
+        self._ring_started_at = 0.0
+        self._ring_last_check_at = 0.0
+        self._ring_check_inflight = False
+        self._speech_lock = threading.Lock()
+        self._speech_gen = 0
+        self._speech_cancel = threading.Event()
+        self._wake_cooldown_until = 0.0
 
         self.wake_name = os.getenv("WAKE_WORD_MODEL", "hey_jarvis").strip() or "hey_jarvis"
         self.wake_threshold = float(os.getenv("WAKE_THRESHOLD", "0.5"))
@@ -549,8 +916,15 @@ class BobbyAssistant:
             "You are Bobby, a sharp, funny, curious AI robot sidekick built by Myles and his Papa. Keep answers punchy (2 to 3 sentences) so they sound great spoken out loud!",
         )
         self.myles_profile = os.getenv("BOBBY_MYLES_PROFILE", "").strip()
+        self.user_birthday = os.getenv("BOBBY_USER_BIRTHDAY", "2015-12-28").strip() or "2015-12-28"
+        self.age_filter = os.getenv("BOBBY_AGE_FILTER", "strict").strip().lower() or "strict"
         self.mic_device = self._parse_device(os.getenv("MIC_DEVICE", ""))
         self.speaker_device = self._parse_device(os.getenv("SPEAKER_DEVICE", ""))
+        self.qa_mode = os.getenv("BOBBY_QA_MODE", "0").strip() in ("1", "true", "yes")
+        if self.qa_mode:
+            # In QA Mode, route PortAudio through PipeWire's virtual default sink/source!
+            self.mic_device = None
+            self.speaker_device = None
 
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         self.gemini_client = genai.Client(api_key=api_key) if api_key else None
@@ -572,26 +946,68 @@ class BobbyAssistant:
 
     def _load_wakeword(self):
         try:
+            import inspect
+            import openwakeword
             from openwakeword.model import Model as OWWModel
-            import openwakeword.utils
+            import openwakeword.utils as oww_utils
+
+            sig_params = inspect.signature(OWWModel.__init__).parameters
+
+            def _make_model(models_list):
+                kwargs = {}
+                if "wakeword_model_paths" in sig_params:
+                    kwargs["wakeword_model_paths"] = models_list
+                else:
+                    kwargs["wakeword_models"] = models_list
+                if "inference_framework" in sig_params:
+                    kwargs["inference_framework"] = "onnx"
+                return OWWModel(**kwargs)
 
             custom_onnx = os.path.expanduser("~/bobby/models/hey_bobby.onnx")
             if os.path.exists(custom_onnx):
-                self.oww = OWWModel(wakeword_models=[custom_onnx], inference_framework="onnx")
+                self.oww = _make_model([custom_onnx])
                 self.model_key = list(self.oww.models.keys())[0]
                 self.display_wake = "Hey Bobby"
             else:
+                # Resolve bundled model path for openwakeword 0.4.x or name for 0.5+/0.6+
+                target = self.wake_name
+                if hasattr(openwakeword, "get_pretrained_model_paths"):
+                    bundled = openwakeword.get_pretrained_model_paths()
+                    matches = [p for p in bundled if self.wake_name.lower() in os.path.basename(p).lower()]
+                    onnx_matches = [p for p in matches if p.endswith(".onnx")]
+                    if onnx_matches:
+                        target = onnx_matches[0]
+                    elif matches:
+                        target = matches[0]
                 try:
-                    self.oww = OWWModel(wakeword_models=[self.wake_name], inference_framework="onnx")
+                    self.oww = _make_model([target])
                 except Exception:
-                    openwakeword.utils.download_models()
-                    self.oww = OWWModel(wakeword_models=[self.wake_name], inference_framework="onnx")
+                    if hasattr(oww_utils, "download_models"):
+                        oww_utils.download_models()
+                    self.oww = _make_model([target])
                 self.model_key = list(self.oww.models.keys())[0]
                 self.display_wake = self.wake_name.replace("_", " ").title()
         except Exception as e:
             print(f"[Bobby] Wake-word init warning (Tap-to-Talk still works!): {e}", flush=True)
             self.oww = None
             self.display_wake = "Tap Screen"
+
+    def _reset_wakeword(self):
+        """Completely flush openWakeWord 0.4.x internal melspectrogram & feature buffers so it NEVER ghost-triggers!"""
+        if self.oww is None:
+            return
+        try:
+            self.oww.reset()
+        except Exception:
+            pass
+        try:
+            zeros = np.zeros(CHUNK_SAMPLES, dtype=np.int16)
+            for _ in range(25):
+                self.oww.predict(zeros)
+            self.oww.reset()
+        except Exception:
+            pass
+        self._wake_cooldown_until = time.time() + 1.0
 
     def trigger_manual_listen(self):
         self._manual_trigger.set()
@@ -611,6 +1027,94 @@ class BobbyAssistant:
         else:
             self.on_state_change("IDLE", self._idle_prompt())
 
+    def set_ringing(self, ringing: bool, kind: str = ""):
+        """Enable/disable Google-Assistant-style bare 'STOP' (no 'Hey Bobby' needed) ONLY for ringing alarms & timers."""
+        k = str(kind or "").lower().strip()
+        if ringing and k in ("alarm", "timer"):
+            self._ringing = True
+            self._ring_kind = k
+            self._ring_started_at = time.time()
+            self._ring_last_check_at = 0.0
+            print(f"[Bobby] Ringing {k} detected — listening for bare 'STOP' (no wake word needed)!", flush=True)
+        else:
+            self._ringing = False
+            self._ring_kind = ""
+
+    def _transcribe_wit_silent(self, wav_bytes: bytes) -> str:
+        """Transcribe a short audio burst via Wit.ai without changing the HUD visual state."""
+        token = os.getenv("WIT_AI_TOKEN", "").strip()
+        if not token:
+            return ""
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "audio/wav",
+        }
+        resp = requests.post(
+            "https://api.wit.ai/speech?v=20240304",
+            headers=headers,
+            data=wav_bytes,
+            timeout=10,
+        )
+        if not resp.ok:
+            return ""
+        return parse_wit_response(resp.text).strip()
+
+    @staticmethod
+    def _match_ringing_quick_stop(text: str, ring_kind: str = ""):
+        """Match bare 'STOP' (or 'SNOOZE' for alarms) ONLY while an alarm or timer is ringing."""
+        if ring_kind not in ("alarm", "timer"):
+            return None
+        clean = " ".join(
+            "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in str(text or "").lower()).split()
+        )
+        if not clean:
+            return None
+        for prefix in ("hey bobby ", "ok bobby ", "okay bobby ", "bobby ", "hey jarvis ", "ok jarvis ", "okay jarvis ", "jarvis ", "please "):
+            if clean.startswith(prefix):
+                clean = clean[len(prefix):].strip()
+        stop_phrases = {
+            "stop", "stop it", "stop now", "stop ringing", "stop alarm", "stop the alarm",
+            "stop timer", "stop the timer", "stop that", "dismiss", "dismiss alarm", "dismiss the alarm",
+            "dismiss timer", "dismiss the timer", "cancel", "cancel alarm", "cancel timer",
+            "turn off alarm", "turn off the alarm", "turn off timer", "turn off the timer",
+            "im up", "i m up", "ok stop", "okay stop",
+        }
+        if clean in stop_phrases:
+            return "dismiss_ring"
+        if ring_kind == "alarm" and clean in ("snooze", "snooze alarm", "snooze the alarm"):
+            return "snooze_alarm"
+        return None
+
+    def _check_ring_burst_async(self, pcm_chunks: list, ring_kind: str):
+        if self._ring_check_inflight or not self._ringing:
+            return
+        self._ring_check_inflight = True
+        self._ring_last_check_at = time.time()
+
+        def worker():
+            try:
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(TARGET_RATE)
+                    wf.writeframes(b"".join(c.tobytes() for c in pcm_chunks))
+                transcript = self._transcribe_wit_silent(buf.getvalue())
+                if not transcript or not self._ringing:
+                    return
+                cmd = self._match_ringing_quick_stop(transcript, ring_kind)
+                if cmd and self._ringing:
+                    self._ringing = False
+                    self._ring_kind = ""
+                    print(f'[Bobby] Quick-Stop heard ("{transcript}") -> {cmd}', flush=True)
+                    self.on_ui_command({"type": cmd})
+            except Exception:
+                pass
+            finally:
+                self._ring_check_inflight = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def play_chime(self, ascending=True):
         sr = 24000
         # Crisp Poké-tech style two-tone blip
@@ -618,19 +1122,25 @@ class BobbyAssistant:
         parts = []
         for f in freqs:
             t = np.linspace(0, 0.1, int(sr * 0.1), False)
-            tone = 0.22 * np.sin(2 * np.pi * f * t) * np.exp(-10 * t)
+            tone = 0.25 * np.sin(2 * np.pi * f * t) * np.exp(-9 * t)
             parts.append(tone)
         full = np.concatenate(parts)
         pcm = np.clip(full * 32767.0, -32768, 32767).astype(np.int16)
-        try:
-            safe_play_pcm(pcm, sr, device=self.speaker_device)
-        except Exception as e:
-            print(f"[Bobby] Chime error: {e}", flush=True)
+        for attempt in range(3):
+            try:
+                safe_play_pcm(pcm, sr, device=self.speaker_device)
+                return
+            except Exception as e:
+                if attempt < 2:
+                    time.sleep(0.09)
+                else:
+                    print(f"[Bobby] Chime error: {e}", flush=True)
 
     def _record_from_stream(self, stream, input_rate: int, max_seconds=7.5) -> bytes:
         self.on_state_change("LISTENING", "Listening... ask me anything!")
         frames = []
         silent_chunks = 0
+        voiced_chunks = 0
         speech_started = False
         read_size = max(1, int(round(CHUNK_SAMPLES * input_rate / TARGET_RATE)))
         max_chunks = int((max_seconds * TARGET_RATE) / CHUNK_SAMPLES)
@@ -646,12 +1156,16 @@ class BobbyAssistant:
             self.on_audio_level(min(1.0, rms / 4500.0))
 
             if rms > 420:
-                speech_started = True
+                voiced_chunks += 1
+                if voiced_chunks >= 2:
+                    speech_started = True
                 silent_chunks = 0
             elif speech_started:
                 silent_chunks += 1
                 if silent_chunks > 16:
                     break
+            else:
+                voiced_chunks = 0
 
         self.on_audio_level(0.0)
         buf = io.BytesIO()
@@ -692,6 +1206,8 @@ class BobbyAssistant:
             '- [appId="builtin-alarms"] query_alarms (Get all alarms and whether they are enabled)',
             '- [appId="builtin-clock"] get_current_time (Get exact current time and date)',
             '- [appId="builtin-memory"] query_memories (Get all long-term saved facts and memories about Myles & family)',
+            '- [appId="builtin-morning"] query_morning_routine (Get Myles\'s Start My Day morning sequence steps and music station)',
+            '- [appId="builtin-sleep"] query_sleep_stories (List available built-in, web audiobook, and AI sleep stories)',
         ]
         try:
             if os.path.exists(apps_path):
@@ -735,6 +1251,15 @@ class BobbyAssistant:
             return {"ok": True, "result": self.card_store.query_builtin_tool(app_id, tool, params)}
         return self.tool_broker.call_tool(app_id, tool, params, emit_fn=self.on_ui_command, timeout=4.0)
 
+    def compute_user_age(self):
+        try:
+            y, m, d = [int(x) for x in self.user_birthday.split("-")]
+            today = datetime.date.today()
+            age = today.year - y - ((today.month, today.day) < (m, d))
+            return age if 0 <= age < 120 else None
+        except Exception:
+            return None
+
     def ask_gemini(self, user_text: str) -> dict:
         self.on_state_change("THINKING", f'"{user_text}" — scanning neural database...')
         if not self.gemini_client:
@@ -749,14 +1274,32 @@ class BobbyAssistant:
             if self.myles_profile
             else ""
         )
+        computed_age = self.compute_user_age()
+        if self.age_filter == "off":
+            age_guard_block = f"\nUser Birthday: {self.user_birthday} (Age: {computed_age}) | Age Filter: OFF\n"
+        else:
+            age_txt = f"{computed_age} years old" if computed_age is not None else "10-11 years old"
+            rule = (
+                f"STRICT AGE RULE: Before playing any music/artist, check if it is appropriate for a {age_txt}. "
+                "If known for explicit lyrics or dark/adult themes, DO NOT play an explicit version—politely suggest a clean/instrumental version or kid-friendly alternative (action: null), OR pass clean_only: true if a clean version fits."
+                if self.age_filter == "strict"
+                else "MODERATE AGE RULE: Block explicit/18+ tracks; use clean_only: true for PG/teen rock or pop."
+            )
+            age_guard_block = (
+                f"\n--- GLOBAL USER AGE & CONTENT SAFETY GUARD ---\n"
+                f"User Birthday: {self.user_birthday} | Exact Current Age: {age_txt} | Today: {datetime.date.today().isoformat()}\n"
+                f"Age Filter Mode: {self.age_filter.upper()}\n{rule}\n"
+            )
         mcp_block = self._custom_apps_mcp_summary()
 
         system_prompt = (
             f"{self.persona}\n"
-            f"{profile_block}\n"
+            f"{profile_block}"
+            f"{age_guard_block}\n"
             f"--- USER'S CURRENT BOBBY-DEX CARDS ---\n"
             f"{self.card_store.context_summary()}\n"
             f"{mcp_block}\n"
+            "Note: Voice transcription can be messy (e.g. 'rod and' for 'Rotom'). Use context to map intent to the correct app command.\n"
             "Always respond with a valid JSON object matching ONE of these two shapes:\n"
             "SHAPE A — When you need to QUERY an app for data not shown on screen (or get a return value from a [QUERY] tool BEFORE answering):\n"
             '{\n'
@@ -770,20 +1313,30 @@ class BobbyAssistant:
             '  "bullets": ["Short key point 1 (max 10 words)", "Short key point 2 (max 10 words)"],\n'
             '  "action": null\n'
             '}\n'
-            "For Shape B, if the user wants to control BOBBY-DEX cards, timers, alarms, pages, or custom [ACTION] tools, set `action` to ONE of:\n"
+            "For Shape B, if the user wants to control BOBBY-DEX cards, music/media, timers, alarms, pages, or custom [ACTION] tools, set `action` to ONE of:\n"
+            '- {"type": "play_music", "query": "song, artist, or genre", "clean_only": true|false, "provider": "ytmusic|radio"} (ONLY after checking Global User Age Guard!)\n'
+            '- {"type": "pause_music"} / {"type": "resume_music"} / {"type": "stop_music"} / {"type": "stop_everything"} / {"type": "next_track"} (use stop_everything when asked to "stop", "stop everything", "be quiet", or cancel all active audio/routines/alarms!)\n'
             '- {"type": "add_homework", "title": "...", "subject": "Math/Science/etc", "due": "Tomorrow/Fri/etc"}\n'
             '- {"type": "complete_homework", "id": "optional", "title": "matching title"}\n'
-            '- {"type": "add_reminder", "text": "...", "time_hint": "Today/Tonight/etc"}\n'
+            '- {"type": "add_reminder", "text": "...", "time_hint": "Today/Tonight/etc", "alert_time": "optional HH:MM", "sound": "optional: poke_chime|retro_arcade|laser_alert|gentle_sunrise|victory_fanfare|bouncy_marimba|robot_boop|mega_toot"}\n'
             '- {"type": "complete_reminder", "id": "optional", "text": "matching text"}\n'
             '- {"type": "remember_fact", "fact": "e.g. Myles\'s birthday is May 12", "category": "personal|family|school|likes"} (USE THIS whenever Myles asks you to remember a fact, birthday, preference, or name!)\n'
             '- {"type": "forget_fact", "id": "optional", "fact": "matching fact to forget"}\n'
-            '- {"type": "add_alarm", "time": "HH:MM (24h)", "label": "..."}\n'
+            '- {"type": "add_alarm", "time": "HH:MM (24h)", "label": "...", "sound": "optional: poke_chime|start_my_day|retro_arcade|laser_alert|gentle_sunrise|victory_fanfare|bouncy_marimba|robot_boop|mega_toot", "snooze_minutes": 5, "max_snoozes": 3, "snooze_behavior": "standard|escalate|math_challenge|no_snooze", "run_morning_routine": false}\n'
+            '- {"type": "update_alarm", "id": "optional", "label": "matching alarm", "sound": "optional (start_my_day plays 5s default alarm then auto-launches Start My Day)", "snooze_minutes": 5, "snooze_behavior": "standard|escalate|math_challenge|no_snooze"}\n'
             '- {"type": "toggle_alarm", "id": "optional", "label": "optional", "enabled": true|false}\n'
             '- {"type": "delete_alarm", "id": "optional", "label": "matching label"}\n'
-            '- {"type": "start_timer", "minutes": 5, "label": "..."}\n'
+            '- {"type": "snooze_alarm"} (snooze a currently ringing alarm)\n'
+            '- {"type": "start_morning_routine"} (ALWAYS use this when Myles says "start my day" or "run my morning routine"!)\n'
+            '- {"type": "stop_morning_routine"} / {"type": "skip_morning_step"} (ALWAYS use skip_morning_step when Myles says "next step", "skip step", "next up", or wants to advance the Start My Day routine—do NOT narrate the next step yourself with action: null!)\n'
+            '- {"type": "set_morning_routine", "steps": [{"type":"bed_roll","minutes":5},{"type":"joke","count":2},{"type":"music","minutes":4},{"type":"news","minutes":3},{"type":"message","text":"..."}]}\n'
+            '- {"type": "play_sleep_story", "title": "optional matching title", "topic": "optional dream topic to auto-generate"} (play or generate a soothing sleep story!)\n'
+            '- {"type": "stop_sleep_story"}\n'
+            '- {"type": "start_timer", "minutes": 5, "seconds": 0, "label": "..."} (use seconds for short timers like 5-30 seconds, or minutes for 1+ minutes!)\n'
             '- {"type": "stop_timer", "id": "optional", "label": "optional (leave blank to stop all timers & silence ringing)"}\n'
             '- {"type": "dismiss_ring"}\n'
-            '- {"type": "open_page", "page": 0|1|2|3} (0=Home, 1=Quests, 2=Alarms & Timers, 3=My Apps)\n'
+            '- {"type": "open_page", "page": 0|1|2|3|4|5} (0=Home, 1=Quests, 2=Alarms & Timers, 3=Start My Day, 4=Sleep Stories, 5=My Apps)\n'
+            '- {"type": "open_app", "appId": "<id>", "name": "app title"} (use when Myles says "open <app name>" to switch directly to that custom mini-app!)\n'
             '- {"type": "app_command", "appId": "<id>", "command": "<tool_name>", "params": {...}}\n'
         )
 
@@ -791,6 +1344,7 @@ class BobbyAssistant:
         working_contents = list(self._history)
         parsed = {}
         raw = ""
+        last_custom_app_id = None
         for _hop in range(2):
             response = self.gemini_client.models.generate_content(
                 model=self.gemini_model,
@@ -811,7 +1365,10 @@ class BobbyAssistant:
             tool_call = parsed.get("tool_call")
             if isinstance(tool_call, dict) and tool_call.get("appId") and (tool_call.get("tool") or tool_call.get("command")):
                 tname = tool_call.get("tool") or tool_call.get("command")
-                self.on_state_change("THINKING", f"Asking {tool_call.get('appId')} -> {tname}()...")
+                tid = str(tool_call.get("appId") or "")
+                if tid and not tid.startswith("builtin-"):
+                    last_custom_app_id = tid
+                self.on_state_change("THINKING", f"Asking {tid} -> {tname}()...")
                 tool_res = self._execute_tool_call(tool_call)
                 working_contents.append(types.Content(role="model", parts=[types.Part.from_text(text=raw)]))
                 working_contents.append(
@@ -819,7 +1376,7 @@ class BobbyAssistant:
                         role="user",
                         parts=[
                             types.Part.from_text(
-                                text=f"MINI-MCP TOOL RESULT from {tool_call.get('appId')}.{tname}: {json.dumps(tool_res)}\nNow respond to Myles using SHAPE B with the exact answer!"
+                                text=f"MINI-MCP TOOL RESULT from {tid}.{tname}: {json.dumps(tool_res)}\nNow respond to Myles using SHAPE B with the exact answer!"
                             )
                         ],
                     )
@@ -832,6 +1389,8 @@ class BobbyAssistant:
         category = str(parsed.get("category") or "CHAT").upper().strip()
         bullets = [str(b).strip() for b in (parsed.get("bullets") or []) if str(b).strip()][:3]
         action = parsed.get("action")
+        if not action and last_custom_app_id:
+            action = {"type": "open_app", "appId": last_custom_app_id}
 
         if action:
             ui_cmd = self.card_store.apply_voice_action(action)
@@ -854,8 +1413,27 @@ class BobbyAssistant:
         self.on_response(entry)
         return entry
 
-    def speak_elevenlabs(self, reply_text: str):
-        self.on_state_change("SPEAKING", reply_text)
+    def stop_speaking(self):
+        """Immediately cancel any in-flight or playing ElevenLabs TTS output (within ~40ms)."""
+        self._tts_speaking = False
+        with self._speech_lock:
+            self._speech_gen += 1
+            self._speech_cancel.set()
+        self.on_audio_level(0.0)
+        if not self.muted:
+            self.on_state_change("IDLE", self._idle_prompt())
+
+    def speak_elevenlabs(self, reply_text: str, quiet_ui: bool = False) -> bool:
+        with self._speech_lock:
+            # Cancel any previous overlapping TTS stream before starting the new one
+            self._speech_cancel.set()
+            self._speech_gen += 1
+            my_gen = self._speech_gen
+            my_cancel = threading.Event()
+            self._speech_cancel = my_cancel
+
+        if not quiet_ui:
+            self.on_state_change("SPEAKING", reply_text)
         api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("Missing ELEVENLABS_API_KEY in ~/bobby/.env")
@@ -869,36 +1447,117 @@ class BobbyAssistant:
             "text": reply_text,
             "model_id": "eleven_flash_v2_5",
         }
-        resp = requests.post(url, headers=headers, json=payload, timeout=30)
-        resp.raise_for_status()
-        pcm = np.frombuffer(resp.content, dtype=np.int16)
-        safe_play_pcm(pcm, 24000, on_level=self.on_audio_level, device=self.speaker_device)
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=30)
+            resp.raise_for_status()
+        except Exception as e:
+            print(f"[Bobby] ElevenLabs connection error: {e}", flush=True)
+            if my_gen == self._speech_gen:
+                self._tts_speaking = False
+                if not quiet_ui and not self.muted:
+                    self.on_state_change("IDLE", self._idle_prompt())
+            return False
+        if my_cancel.is_set() or my_gen != self._speech_gen:
+            if my_gen == self._speech_gen:
+                self._tts_speaking = False
+            return False
+        self._tts_speaking = False
+        try:
+            self._tts_speaking = True
+            pcm = np.frombuffer(resp.content, dtype=np.int16)
+            return safe_play_pcm(
+                pcm,
+                24000,
+                on_level=self.on_audio_level,
+                device=self.speaker_device,
+                cancel_event=my_cancel,
+            )
+        finally:
+            if my_gen == self._speech_gen:
+                self._tts_speaking = False
+                if not quiet_ui and not my_cancel.is_set() and not self.muted:
+                    self.on_state_change("IDLE", self._idle_prompt())
 
     def _idle_prompt(self) -> str:
         return f"Say '{self.display_wake}' or tap Bobby's visor to talk"
 
+    @staticmethod
+    def _match_instant_command(text: str):
+        clean = " ".join(
+            "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in str(text or "").lower()).split()
+        )
+        if not clean:
+            return None
+        for prefix in ("hey bobby ", "ok bobby ", "okay bobby ", "bobby ", "hey jarvis ", "ok jarvis ", "okay jarvis ", "jarvis ", "please "):
+            if clean.startswith(prefix):
+                clean = clean[len(prefix):].strip()
+        stop_phrases = {
+            "stop", "stop it", "stop now", "stop everything", "stop all", "stop playing",
+            "stop music", "stop the music", "stop song", "stop the song", "stop audio",
+            "stop the audio", "stop story", "stop the story", "stop alarm", "stop the alarm",
+            "stop timer", "stop the timer", "be quiet", "quiet", "silence", "shut up",
+            "cancel", "cancel everything", "turn off music", "turn off the music", "turn off everything",
+        }
+        if clean in stop_phrases:
+            return "stop_everything"
+        if clean in ("pause", "pause music", "pause the music", "pause song", "pause it"):
+            return "pause_music"
+        if clean in ("resume", "resume music", "resume the music", "unpause", "keep playing", "continue"):
+            return "resume_music"
+        if clean in (
+            "next step", "skip step", "skip a step", "skip this step", "skip the step",
+            "skip to next step", "skip to the next step", "go to next step", "move to next step",
+            "next up", "skip morning step", "next", "skip",
+        ):
+            return "skip_morning_step"
+        if clean in ("next song", "next track", "skip song", "skip track"):
+            return "next_track"
+        if clean in ("snooze", "snooze alarm", "snooze the alarm"):
+            return "snooze_alarm"
+        return None
+
     def _handle_prompt(self, user_text: str):
+        # Immediately interrupt any existing speech when a new prompt is processed
+        self.stop_speaking()
+        instant = self._match_instant_command(user_text)
+        if instant:
+            self.on_ui_command({"type": instant})
+            self.play_chime(ascending=(instant in ("resume_music", "next_track", "skip_morning_step")))
+            return {"type": instant}
         entry = self.ask_gemini(user_text)
-        self.speak_elevenlabs(entry["spoken"])
+        # Use a background thread for TTS to prevent blocking the main engine loop,
+        # allowing the wake-word detector to catch interruptions (Next/Stop) during speech.
+        self._tts_speaking = True
+        threading.Thread(target=self.speak_elevenlabs, args=(entry["spoken"],), daemon=True).start()
+        return entry.get("action")
 
     def run_loop(self):
-        input_rate = pick_input_rate(self.mic_device)
+        input_rate = TARGET_RATE if self.qa_mode else pick_input_rate(self.mic_device)
         read_size = max(1, int(round(CHUNK_SAMPLES * input_rate / TARGET_RATE)))
         print(
-            f"[Bobby] Starting loop | mic_rate={input_rate}Hz | wake={self.display_wake} | model={self.gemini_model}",
+            f"[Bobby] Starting loop | mic_rate={input_rate}Hz | wake={self.display_wake} | model={self.gemini_model}"
+            + (" | QA_MODE=PIPEWIRE_VIRTUAL" if self.qa_mode else ""),
             flush=True,
         )
         self.on_state_change("IDLE", self._idle_prompt())
 
         while self.running:
             try:
-                with sd.InputStream(
-                    samplerate=input_rate,
-                    channels=1,
-                    dtype="int16",
-                    blocksize=read_size,
-                    device=self.mic_device,
-                ) as stream:
+                stream_ctx = (
+                    PipeWireInputStream(target="bobby_test_mic", samplerate=TARGET_RATE, blocksize=read_size)
+                    if self.qa_mode
+                    else sd.InputStream(
+                        samplerate=input_rate,
+                        channels=1,
+                        dtype="int16",
+                        blocksize=read_size,
+                        device=self.mic_device,
+                    )
+                )
+                with stream_ctx as stream:
+                    ring_pre_roll = []
+                    ring_burst = []
+                    ring_silent_chunks = 0
                     while self.running:
                         # Check queued touch-chip / text prompt first
                         queued_prompt = None
@@ -914,11 +1573,10 @@ class BobbyAssistant:
                                 self.on_state_change("ERROR", f"Oops: {e}")
                                 time.sleep(3)
                             finally:
-                                if self.oww is not None:
-                                    self.oww.reset()
+                                self._reset_wakeword()
                                 if self.running:
                                     stream.start()
-                                    if not self.muted:
+                                    if not self.muted and not getattr(self, "_tts_speaking", False):
                                         self.on_state_change("IDLE", self._idle_prompt())
                             continue
 
@@ -932,40 +1590,92 @@ class BobbyAssistant:
                             triggered = True
                         else:
                             audio, _ = stream.read(read_size)
+                            pcm16 = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
                             if self.oww is not None:
-                                pcm16 = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
                                 scores = self.oww.predict(pcm16)
                                 score = float(scores.get(self.model_key, 0.0))
-                                if score >= self.wake_threshold:
+                                if score >= self.wake_threshold and time.time() >= self._wake_cooldown_until:
+                                    if self.qa_mode:
+                                        print(f"[Bobby][QA] Wake triggered! key={self.model_key} score={score:.3f}", flush=True)
                                     triggered = True
 
+                            # Bare "STOP" (no wake word needed) ONLY when an alarm or timer is actively ringing!
+                            if not triggered and self._ringing:
+                                rms = float(np.sqrt(np.mean(pcm16.astype(np.float32) ** 2)))
+                                now_t = time.time()
+                                if not ring_burst:
+                                    ring_pre_roll.append(pcm16)
+                                    if len(ring_pre_roll) > 4:
+                                        ring_pre_roll.pop(0)
+                                    if (
+                                        not self._ring_check_inflight
+                                        and now_t - self._ring_started_at > 0.45
+                                        and now_t - self._ring_last_check_at > 1.35
+                                        and rms > 650
+                                    ):
+                                        ring_burst = list(ring_pre_roll)
+                                        ring_silent_chunks = 0
+                                else:
+                                    ring_burst.append(pcm16)
+                                    if rms < 480:
+                                        ring_silent_chunks += 1
+                                    else:
+                                        ring_silent_chunks = 0
+                                    # ~1.25s max (16 chunks at 80ms) or 0.40s quiet after voice burst
+                                    if len(ring_burst) >= 16 or (len(ring_burst) >= 7 and ring_silent_chunks >= 5):
+                                        self._check_ring_burst_async(list(ring_burst), self._ring_kind)
+                                        ring_burst = []
+                                        ring_pre_roll = []
+                                        ring_silent_chunks = 0
+                            elif ring_burst or ring_pre_roll:
+                                ring_burst = []
+                                ring_pre_roll = []
+                                ring_silent_chunks = 0
+
                         if triggered:
-                            if self.oww is not None:
-                                self.oww.reset()
+                            self._reset_wakeword()
                             stream.stop()
+                            # 1) Interrupt any active TTS FIRST so ALSA releases the speaker for the wake chime!
+                            self.stop_speaking()
+                            time.sleep(0.09)
+                            # 2) Pause any active HUD music cleanly BEFORE opening the mic so it never drowns out Myles!
+                            self.on_ui_command({"type": "voice_capture_pause_media"})
+                            # 3) Light up the ambient pulsing halo simultaneously with the wake chime!
+                            self.on_state_change("LISTENING", "Listening... ask me anything!")
                             self.play_chime(ascending=True)
+                            time.sleep(0.24)
                             stream.start()
 
+                            resume_media = True
                             try:
                                 wav = self._record_from_stream(stream, input_rate)
                                 stream.stop()
                                 transcript = self.transcribe_wit(wav)
+                                if self.qa_mode:
+                                    print(f'[Bobby][QA] Wit transcript: "{transcript}"', flush=True)
                                 if not transcript:
                                     self.play_chime(ascending=False)
                                     self.on_state_change("IDLE", f"Didn't catch that! {self._idle_prompt()}")
-                                    stream.start()
                                     continue
-                                self._handle_prompt(transcript)
+                                action = self._handle_prompt(transcript)
+                                atype = str((action or {}).get("type") or "").lower()
+                                if atype in (
+                                    "play_music", "pause_music", "resume_music", "stop_music", "stop_everything",
+                                    "next_track", "start_morning_routine", "stop_morning_routine", "skip_morning_step",
+                                    "play_sleep_story", "stop_sleep_story", "dismiss_ring", "snooze_alarm",
+                                ):
+                                    resume_media = False
                             except Exception as e:
                                 print(f"[Bobby] Turn error: {e}", flush=True)
                                 self.on_state_change("ERROR", f"Oops: {e}")
                                 time.sleep(3)
                             finally:
-                                if self.oww is not None:
-                                    self.oww.reset()
+                                if resume_media:
+                                    self.on_ui_command({"type": "voice_capture_resume_media"})
+                                self._reset_wakeword()
                                 if self.running:
                                     stream.start()
-                                    if not self.muted:
+                                    if not self.muted and not getattr(self, "_tts_speaking", False):
                                         self.on_state_change("IDLE", self._idle_prompt())
             except Exception as e:
                 print(f"[Bobby] Audio stream error: {e}", flush=True)

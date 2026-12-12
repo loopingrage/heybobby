@@ -20,7 +20,7 @@
   const slides = Array.from(document.querySelectorAll('.slide'));
   const stepBtns = Array.from(document.querySelectorAll('#sidebarNav .step-btn'));
 
-  // --- Persist Form Fields (Preserves existing localStorage keys!) ---
+  // --- Persist Form Fields (Browser localStorage + Local Gitignored .env Vault!) ---
   const persistFields = [
     'sshHost',
     'sshUser',
@@ -40,6 +40,103 @@
     'profileNotes',
   ];
 
+  const VAULT_SYNC_FIELDS = [
+    'geminiKey',
+    'geminiModel',
+    'geminiModelCustom',
+    'witToken',
+    'elevenKey',
+    'elevenVoiceId',
+    'wakeModel',
+    'wakeThreshold',
+    'sshHost',
+    'sshUser',
+    'sshKeyPath',
+    'profileBirthday',
+    'profileAgeFilter',
+    'persona',
+  ];
+
+  let vaultSaveTimer = null;
+  const pendingVaultPatch = {};
+
+  function updateLocalVaultBadge(text, ok = true) {
+    const badge = $('localVaultBadge');
+    if (!badge) return;
+    badge.textContent = text;
+    badge.style.color = ok ? '#6ee7b7' : 'var(--text-dim)';
+  }
+
+  function queueLocalVaultSave(field, value, allowClear = false) {
+    if (!VAULT_SYNC_FIELDS.includes(field)) return;
+    pendingVaultPatch[field] = String(value ?? '');
+    clearTimeout(vaultSaveTimer);
+    vaultSaveTimer = setTimeout(async () => {
+      const fields = { ...pendingVaultPatch };
+      Object.keys(pendingVaultPatch).forEach((k) => delete pendingVaultPatch[k]);
+      try {
+        const res = await fetch('/api/local-vault', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields, allowClear }),
+        });
+        if (res.ok) {
+          updateLocalVaultBadge('🔒 Auto-saved to local .env (persists across browsers & resets!)', true);
+        }
+      } catch (_) {}
+    }, 350);
+  }
+
+  async function hydrateFromLocalVault() {
+    try {
+      const res = await fetch('/api/local-vault', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const vault = data?.vault || {};
+      const seedPatch = {};
+      let restoredCount = 0;
+
+      VAULT_SYNC_FIELDS.forEach((id) => {
+        const el = $(id);
+        const vaultVal = typeof vault[id] === 'string' ? vault[id].trim() : '';
+        const storageKey =
+          id === 'profileBirthday'
+            ? 'bobby_profile_birthday'
+            : id === 'profileAgeFilter'
+              ? 'bobby_profile_ageFilter'
+              : 'bobby_' + id;
+        const localVal = String(localStorage.getItem(storageKey) || (el ? el.value : '') || '').trim();
+
+        if (vaultVal && (!localVal || !localStorage.getItem(storageKey))) {
+          // Restore from local .env into this browser!
+          if (el) el.value = vaultVal;
+          localStorage.setItem(storageKey, vaultVal);
+          restoredCount++;
+        } else if (!vaultVal && localVal && (id === 'geminiKey' || id === 'witToken' || id === 'elevenKey' || localStorage.getItem(storageKey))) {
+          // Seed local .env from existing browser localStorage!
+          seedPatch[id] = localVal;
+        }
+      });
+
+      syncCustomModelInput();
+      if ($('thresholdVal')) $('thresholdVal').textContent = Number($('wakeThreshold')?.value || 0.5).toFixed(2);
+      if (typeof refreshProfilePreview === 'function') refreshProfilePreview();
+
+      if (Object.keys(seedPatch).length > 0) {
+        await fetch('/api/local-vault', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: seedPatch, allowClear: false }),
+        });
+        updateLocalVaultBadge('🔒 Backed up your keys to local .env (gitignored!)', true);
+      } else if (restoredCount > 0) {
+        updateLocalVaultBadge(`🔒 Restored ${restoredCount} saved key(s) from local .env!`, true);
+      } else if (data?.hasEnvFile && (vault.geminiKey || vault.witToken || vault.elevenKey)) {
+        updateLocalVaultBadge('🔒 Keys synced with local .env (gitignored)', true);
+      }
+    } catch (_) {}
+  }
+
   persistFields.forEach((id) => {
     const el = $(id);
     if (!el) return;
@@ -52,6 +149,7 @@
     const evt = el.tagName === 'SELECT' || el.type === 'range' ? 'change' : 'input';
     el.addEventListener(evt, () => {
       localStorage.setItem('bobby_' + id, el.value);
+      queueLocalVaultSave(id, el.value, true);
       if (id === 'geminiModel') syncCustomModelInput();
       if (id === 'wakeThreshold') $('thresholdVal').textContent = Number(el.value).toFixed(2);
     });
@@ -61,6 +159,8 @@
       });
     }
   });
+
+  hydrateFromLocalVault();
 
   function syncCustomModelInput() {
     $('geminiModelCustom').style.display = $('geminiModel').value === 'custom' ? 'block' : 'none';
@@ -393,8 +493,9 @@
     13: '13-voice-lab',
     14: '14-about-myles',
     15: '15-mini-app-studio',
+    16: 'qa-lab',
   };
-  const HUD_TAB_SLUGS = ['home', 'quests', 'alarms', 'apps'];
+  const HUD_TAB_SLUGS = ['home', 'quests', 'alarms', 'morning', 'sleep', 'apps'];
   let activeStudioHudPage = 0;
 
   function parseRouteFromUrl() {
@@ -404,6 +505,8 @@
     if (rawSlide) {
       if (rawSlide === 'papa-prep' || rawSlide === '0' || rawSlide === 'slide-0') {
         slide = 0;
+      } else if (rawSlide === 'qa-lab' || rawSlide === '16' || rawSlide === 'slide-16') {
+        slide = 16;
       } else {
         const slugMatch = Object.entries(SLIDE_SLUGS).find(([, slug]) => slug === rawSlide);
         if (slugMatch) {
@@ -423,7 +526,7 @@
     if (rawTab) {
       const idx = HUD_TAB_SLUGS.indexOf(rawTab);
       if (idx >= 0) hudPage = idx;
-      else if (/^[0-3]$/.test(rawTab)) hudPage = Number(rawTab);
+      else if (/^[0-5]$/.test(rawTab)) hudPage = Number(rawTab);
     }
     return { slide, hudPage };
   }
@@ -450,17 +553,22 @@
     stopNarration();
     stopStoryAnimation();
     clearCardFocus();
-    currentSlide = Math.max(0, Math.min(TOTAL_SLIDES, idx));
+    currentSlide = idx === 16 ? 16 : Math.max(0, Math.min(TOTAL_SLIDES, idx));
     currentStepIdx = 0;
     if (currentSlide === 1) slide1BeatCursor = -1;
 
     slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
     stepBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.slide) === currentSlide));
+    $('qaLabTopBtn')?.classList.toggle('active', currentSlide === 16);
     document.querySelector('.stage')?.classList.toggle('studio-mode', currentSlide === 15);
 
     $('slideCounter').textContent =
-      currentSlide === 0 ? 'PRE-FLIGHT • PAPA HOMEWORK' : `SLIDE ${currentSlide} OF ${TOTAL_SLIDES}`;
-    $('prevSlideBtn').disabled = currentSlide <= 1;
+      currentSlide === 0
+        ? 'PRE-FLIGHT • PAPA HOMEWORK'
+        : currentSlide === 16
+          ? 'AUTONOMOUS HIL QA LAB'
+          : `SLIDE ${currentSlide} OF ${TOTAL_SLIDES}`;
+    $('prevSlideBtn').disabled = currentSlide <= 1 || currentSlide === 16;
     $('nextSlideBtn').disabled = currentSlide >= TOTAL_SLIDES;
     $('nextSlideBtn').textContent = currentSlide === TOTAL_SLIDES ? 'Build Complete! 🎉' : 'Next Slide →';
     updateProgress();
@@ -477,6 +585,9 @@
 
     if (triggerAutoIntro && autoNarrate && currentSlide >= 2 && currentSlide <= 14 && $('elevenKey').value.trim()) {
       setTimeout(() => narrateCurrentSlideIntro(), 260);
+    }
+    if (currentSlide === 16 && typeof loadQaState === 'function') {
+      loadQaState();
     }
     if (currentSlide === 15) {
       const targetHudPage = typeof opts.hudPage === 'number' ? opts.hudPage : activeStudioHudPage;
@@ -1174,6 +1285,8 @@
         wakeThreshold: $('wakeThreshold').value,
         persona: $('persona').value.trim(),
         mylesProfile: buildMylesProfilePrompt(),
+        userBirthday: getUserBirthday(),
+        ageFilter: getAgeFilterMode(),
       },
       ...extra,
     };
@@ -1215,7 +1328,18 @@
       if (t.hasVenv) markSlideDone(7);
       if (t.hasCustomWake) markSlideDone(10);
       if (t.bobbyRunning) markSlideDone(12);
-      setBusy(false, 'Pi Connected');
+
+      if (t.hasYtDlp && t.hasYtMusicApi) {
+        appendLog('🎵 YouTube Music streaming libraries ready on Pi (yt-dlp + ytmusicapi ✓)', 'done-ok');
+        setBusy(false, 'Pi Connected');
+      } else {
+        const missing = [
+          !t.hasYtDlp ? 'yt-dlp' : null,
+          !t.hasYtMusicApi ? 'ytmusicapi' : null,
+        ].filter(Boolean);
+        appendLog(`🎵 Missing YouTube Music libraries on Pi (${missing.join(', ')}) — installing automatically...`, 'status');
+        await streamStep('music-deps');
+      }
     } catch (err) {
       pill.classList.remove('online');
       pill.classList.add('error');
@@ -1576,6 +1700,7 @@
       picker.onchange = () => {
         $('elevenVoiceId').value = picker.value;
         localStorage.setItem('bobby_elevenVoiceId', picker.value);
+        queueLocalVaultSave('elevenVoiceId', picker.value, true);
       };
       appendLog(`✅ Loaded ${data.voices.length} ElevenLabs voices!`, 'done-ok');
     } catch (err) {
@@ -1623,6 +1748,7 @@
       if (p) {
         $('persona').value = p;
         localStorage.setItem('bobby_persona', p);
+        queueLocalVaultSave('persona', p, true);
       }
     });
   });
@@ -1709,6 +1835,45 @@
     });
   }
 
+  function getUserBirthday() {
+    return ($('profileBirthday')?.value || localStorage.getItem('bobby_profile_birthday') || '2015-12-28').trim();
+  }
+
+  function getAgeFilterMode() {
+    return ($('profileAgeFilter')?.value || localStorage.getItem('bobby_profile_ageFilter') || 'strict').trim();
+  }
+
+  function computeExactAge(dobStr) {
+    const m = String(dobStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const now = new Date();
+    let age = now.getFullYear() - Number(m[1]);
+    const md = now.getMonth() + 1 - Number(m[2]);
+    if (md < 0 || (md === 0 && now.getDate() < Number(m[3]))) age -= 1;
+    return age >= 0 && age < 120 ? age : null;
+  }
+
+  function syncProfileConfigToHud() {
+    const birthday = getUserBirthday();
+    const ageFilter = getAgeFilterMode();
+    const age = computeExactAge(birthday);
+    if ($('profileAgeBadge')) {
+      $('profileAgeBadge').textContent = age !== null ? `Age ${age}` : 'Set DOB';
+    }
+    if (typeof sendStudioHudCmd === 'function') {
+      sendStudioHudCmd({ type: 'bobbyProfileConfig', birthday, ageFilter });
+    }
+  }
+
+  if ($('profileBirthday')) {
+    const savedDob = localStorage.getItem('bobby_profile_birthday');
+    if (savedDob) $('profileBirthday').value = savedDob;
+  }
+  if ($('profileAgeFilter')) {
+    const savedAf = localStorage.getItem('bobby_profile_ageFilter');
+    if (savedAf) $('profileAgeFilter').value = savedAf;
+  }
+
   function buildMylesProfilePrompt() {
     const likes = Array.from(savedLikes);
     const extraLikes = ($('profileLikesExtra')?.value || '').trim();
@@ -1716,8 +1881,12 @@
     const dislikes = ($('profileDislikes')?.value || '').trim();
     const jokes = Array.from(savedJokes);
     const notes = ($('profileNotes')?.value || '').trim();
+    const dob = getUserBirthday();
+    const age = computeExactAge(dob);
+    const af = getAgeFilterMode();
 
     const parts = [];
+    if (dob) parts.push(`User Birthday: ${dob}${age !== null ? ` (Exact Current Age: ${age} years old)` : ''} | Content Age Guard: ${af.toUpperCase()}`);
     if (notes) parts.push(`Core Identity & Rules: ${notes}`);
     if (likes.length) parts.push(`Myles's Likes & Interests: ${likes.join(', ')}`);
     if (dislikes) parts.push(`Dislikes / Things to Avoid: ${dislikes}`);
@@ -1726,12 +1895,24 @@
   }
 
   function refreshProfilePreview() {
+    syncProfileConfigToHud();
     const box = $('profilePreviewBox');
     if (box) box.textContent = buildMylesProfilePrompt() || '(Add your likes, dislikes, and joke preferences on the left!)';
   }
 
   syncProfileTagUI();
   refreshProfilePreview();
+
+  $('profileBirthday')?.addEventListener('change', () => {
+    localStorage.setItem('bobby_profile_birthday', $('profileBirthday').value);
+    queueLocalVaultSave('profileBirthday', $('profileBirthday').value, true);
+    refreshProfilePreview();
+  });
+  $('profileAgeFilter')?.addEventListener('change', () => {
+    localStorage.setItem('bobby_profile_ageFilter', $('profileAgeFilter').value);
+    queueLocalVaultSave('profileAgeFilter', $('profileAgeFilter').value, true);
+    refreshProfilePreview();
+  });
 
   $('likeTags')?.addEventListener('click', (e) => {
     const chip = e.target.closest('.tag-chip');
@@ -2037,10 +2218,47 @@
         { name: 'query_memories', kind: 'query', description: 'List all saved long-term facts and memories about Myles & family', params: {}, enabled: true },
       ],
     },
+    {
+      id: 'builtin-morning',
+      title: 'Start My Day',
+      icon: '☀️',
+      builtIn: true,
+      target: 'morning',
+      tools: [
+        { name: 'query_morning_routine', kind: 'query', description: 'Inspect Myles\'s Start My Day morning routine sequence and music station', params: {}, enabled: true },
+        { name: 'start_morning_routine', kind: 'action', description: 'Launch Myles\'s Start My Day morning sequence right now', params: {}, enabled: true },
+      ],
+    },
+    {
+      id: 'builtin-sleep',
+      title: 'Sleep Stories',
+      icon: '🌙',
+      builtIn: true,
+      target: 'sleep',
+      tools: [
+        { name: 'query_sleep_stories', kind: 'query', description: 'List available built-in, classic web audiobook, and AI-generated sleep stories', params: {}, enabled: true },
+        { name: 'play_sleep_story', kind: 'action', description: 'Play a soothing bedtime sleep story with background soundscape', params: { title: 'optional' }, enabled: true },
+      ],
+    },
+    {
+      id: 'builtin-media',
+      title: 'Media Player',
+      icon: '🎵',
+      builtIn: true,
+      target: 'home-clock',
+      tools: [
+        { name: 'query_media_player', kind: 'query', description: 'Check what music or audio is playing/paused, last stream, and age filter', params: {}, enabled: true },
+        { name: 'pause_music', kind: 'action', description: 'Pause currently playing music or audio', params: {}, enabled: true },
+        { name: 'resume_music', kind: 'action', description: 'Resume paused music or keep playing latest stream', params: {}, enabled: true },
+        { name: 'next_track', kind: 'action', description: 'Skip to the next song for the active artist/query', params: {}, enabled: true },
+        { name: 'stop_music', kind: 'action', description: 'Stop all playing music and hide the media dock', params: {}, enabled: true },
+      ],
+    },
   ];
 
   const studioAppStates = {}; // appId -> live state reported by api.reportState()
   let studioBuiltInCards = null;
+  let studioMediaState = null;
   let editingToolIdx = null;
   let lastToolRunTrace = '';
   let lastSimTrace = '';
@@ -2073,6 +2291,24 @@
         pendingToolResolvers.delete(reqId);
         return resolve({ ok: true, result: { stopped: true } });
       }
+      if (appId === 'builtin-morning' && tool === 'start_morning_routine') {
+        sendStudioHudCmd({ type: 'uiCommand', data: { type: 'start_morning_routine', fast: false } });
+        clearTimeout(timer);
+        pendingToolResolvers.delete(reqId);
+        return resolve({ ok: true, result: { started: true } });
+      }
+      if (appId === 'builtin-sleep' && tool === 'play_sleep_story') {
+        sendStudioHudCmd({ type: 'uiCommand', data: { type: 'play_sleep_story', ...(params || {}) } });
+        clearTimeout(timer);
+        pendingToolResolvers.delete(reqId);
+        return resolve({ ok: true, result: { playing: true } });
+      }
+      if (appId === 'builtin-media' && ['pause_music', 'resume_music', 'stop_music', 'next_track'].includes(tool)) {
+        sendStudioHudCmd({ type: 'uiCommand', data: { type: tool } });
+        clearTimeout(timer);
+        pendingToolResolvers.delete(reqId);
+        return resolve({ ok: true, result: { ok: true, action: tool } });
+      }
 
       sendStudioHudCmd({
         type: 'uiCommand',
@@ -2089,8 +2325,9 @@
           settled = true;
           window.removeEventListener('message', onMsg);
           studioBuiltInCards = e.data.cards || studioBuiltInCards;
+          if (e.data.mediaState) studioMediaState = e.data.mediaState;
           if (e.data.appStates) Object.assign(studioAppStates, e.data.appStates);
-          resolve({ cards: studioBuiltInCards, appStates: studioAppStates });
+          resolve({ cards: studioBuiltInCards, appStates: studioAppStates, mediaState: studioMediaState });
         }
       };
       window.addEventListener('message', onMsg);
@@ -2098,7 +2335,7 @@
       setTimeout(() => {
         if (!settled) {
           window.removeEventListener('message', onMsg);
-          resolve({ cards: studioBuiltInCards || {}, appStates: studioAppStates });
+          resolve({ cards: studioBuiltInCards || {}, appStates: studioAppStates, mediaState: studioMediaState });
         }
       }, 450);
     });
@@ -2190,7 +2427,20 @@
           ? { active_timers: (studioBuiltInCards?.timers || []).length, alarms: (studioBuiltInCards?.alarms || []).length }
           : app.id === 'builtin-memory'
             ? { saved_count: (studioBuiltInCards?.memories || []).length, memories: (studioBuiltInCards?.memories || []).map((m) => m.fact) }
-            : { time: new Date().toLocaleTimeString(), builtIn: true }
+            : app.id === 'builtin-morning'
+              ? {
+                  steps: (studioBuiltInCards?.morning_routine?.steps || []).map((s) => s.type),
+                  music_provider: studioBuiltInCards?.morning_routine?.music_source?.provider || 'radio',
+                }
+              : app.id === 'builtin-sleep'
+                ? {
+                    soundscape: studioBuiltInCards?.sleep_data?.soundscape || 'rain_cabin',
+                    narrator_voice: studioBuiltInCards?.sleep_data?.voice_id || 'nPczCjzI2devNBz1zQrb',
+                    custom_ai_stories: (studioBuiltInCards?.sleep_data?.custom_stories || []).length,
+                  }
+                : app.id === 'builtin-media'
+                  ? studioMediaState || { active: false, playing: false, ageFilter: getAgeFilterMode(), userAge: computeExactAge(getUserBirthday()) }
+                  : { time: new Date().toLocaleTimeString(), builtIn: true }
       : studioAppStates[app.id] || null;
 
     const switcherHtml = `
@@ -2501,6 +2751,9 @@
           geminiModel: getGeminiModel(),
           persona: $('persona').value.trim(),
           mylesProfile: buildMylesProfilePrompt(),
+          userBirthday: getUserBirthday(),
+          ageFilter: getAgeFilterMode(),
+          mediaState: snap.mediaState,
           builtInCards: snap.cards,
           appStates: snap.appStates,
         };
@@ -2637,6 +2890,22 @@
     if (e.data.type === 'bobbyStudioVoiceCancel') {
       cancelStudioVoicePipeline();
     }
+    if (e.data.type === 'bobbyMediaActivityChanged') {
+      const wasRinging = studioHudActivity.ringing;
+      studioHudActivity = {
+        active: Boolean(e.data.active),
+        musicPlaying: Boolean(e.data.musicPlaying),
+        ringing: Boolean(e.data.ringing),
+        ringKind: String(e.data.ringKind || ''),
+        morningActive: Boolean(e.data.morningActive),
+        sleepActive: Boolean(e.data.sleepActive),
+      };
+      if (studioHudActivity.ringing && !wasRinging) {
+        startRingQuickStopListener();
+      } else if (!studioHudActivity.ringing && wasRinging) {
+        stopRingQuickStopListener();
+      }
+    }
     if (e.data.type === 'bobbyStudioResetHistory') {
       studioVoiceHistory = [];
       localStorage.removeItem(SIM_HISTORY_STORAGE_KEY);
@@ -2660,6 +2929,70 @@
     if (e.data.type === 'bobbyExitFullscreen' && studioFullscreenActive) {
       setStudioFullscreen(false);
     }
+    if (e.data.type === 'bobbyProfileConfigChanged') {
+      if (e.data.birthday && $('profileBirthday')) {
+        $('profileBirthday').value = e.data.birthday;
+        localStorage.setItem('bobby_profile_birthday', e.data.birthday);
+      }
+      if (e.data.ageFilter && $('profileAgeFilter')) {
+        $('profileAgeFilter').value = e.data.ageFilter;
+        localStorage.setItem('bobby_profile_ageFilter', e.data.ageFilter);
+      }
+      refreshProfilePreview();
+    }
+    if (e.data.type === 'bobbyStudioSpeakRequest' && e.data.requestId) {
+      const reqId = e.data.requestId;
+      speakStudioBobbyVoice(String(e.data.text || '')).finally(() => {
+        sendStudioHudCmd({ type: 'bobbyStudioSpeakDone', requestId: reqId });
+      });
+    }
+    if (e.data.type === 'bobbyStudioSpeakCancel') {
+      studioSpeakGen++;
+      if (studioVoiceCancelFn) studioVoiceCancelFn();
+      if (studioSpeakAudio) {
+        try { studioSpeakAudio.pause(); } catch (_) {}
+        studioSpeakAudio = null;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    }
+    if (e.data.type === 'bobbyMorningApiRequest' && e.data.requestId) {
+      const reqId = e.data.requestId;
+      const endpoint = String(e.data.endpoint || '');
+      const payload = {
+        ...(e.data.payload || {}),
+        geminiKey: $('geminiKey')?.value.trim() || '',
+        geminiModel: getGeminiModel(),
+        mylesProfile: buildMylesProfilePrompt(),
+      };
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then((r) => r.json())
+        .then((data) => sendStudioHudCmd({ type: 'bobbyMorningApiResponse', requestId: reqId, data }))
+        .catch((err) => sendStudioHudCmd({ type: 'bobbyMorningApiResponse', requestId: reqId, data: { ok: false, error: err.message } }));
+    }
+    if (e.data.type === 'bobbySleepApiRequest' && e.data.requestId) {
+      const reqId = e.data.requestId;
+      const endpoint = String(e.data.endpoint || '');
+      const payload = {
+        ...(e.data.payload || {}),
+        geminiKey: $('geminiKey')?.value.trim() || '',
+        geminiModel: getGeminiModel(),
+        elevenKey: $('elevenKey')?.value.trim() || '',
+        fallbackVoiceId: $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb',
+        mylesProfile: buildMylesProfilePrompt(),
+      };
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then((r) => r.json())
+        .then((data) => sendStudioHudCmd({ type: 'bobbySleepApiResponse', requestId: reqId, data }))
+        .catch((err) => sendStudioHudCmd({ type: 'bobbySleepApiResponse', requestId: reqId, data: { ok: false, error: err.message } }));
+    }
   });
 
   // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + WIT.AI + GEMINI MINI-MCP + ELEVENLABS!) =====
@@ -2677,9 +3010,196 @@
   let studioVoiceCancelFn = null;
   let studioSpeakAudio = null;
   let studioSpeakEqRaf = null;
+  let studioSpeakGen = 0;
   let studioWakeEnabled = false;
   let studioWakeRec = null;
   let studioWakeRestartTimer = null;
+  let studioHudActivity = {
+    active: false,
+    musicPlaying: false,
+    ringing: false,
+    ringKind: '',
+    morningActive: false,
+    sleepActive: false,
+  };
+  let ringQuickStopRec = null;
+  let lastInstantCmdAt = 0;
+
+  const MEDIA_TOUCHING_ACTIONS = new Set([
+    'play_music',
+    'pause_music',
+    'resume_music',
+    'stop_music',
+    'stop_everything',
+    'next_track',
+    'start_morning_routine',
+    'stop_morning_routine',
+    'skip_morning_step',
+    'play_sleep_story',
+    'stop_sleep_story',
+    'dismiss_ring',
+    'snooze_alarm',
+  ]);
+
+  // Matches commands spoken AFTER "Hey Bobby" (inline or after the wake chime)
+  function matchInstantVoiceCommand(text) {
+    const clean = String(text || '')
+      .toLowerCase()
+      .replace(/[.,!?;:'"()]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return null;
+
+    const body = clean.replace(/^(?:(?:hey|ok|okay)\s+)?(?:bobby|bobbie|bobbi|boby|bob)\s+/i, '').trim();
+    const stopRe = /^(?:please\s+)?(?:stop|stop\s+(?:it|now|everything|all|playing|the\s+music|music|the\s+song|song|the\s+audio|audio|the\s+story|story|the\s+alarm|alarm|the\s+timer|timer|talking|speaking)|be\s+quiet|quiet|silence|shut\s+up|cancel|cancel\s+everything|turn\s+off(?:\s+the)?\s+(?:music|audio|song|radio|alarm|timer|everything))$/i;
+    const pauseRe = /^(?:please\s+)?pause(?:\s+(?:the\s+)?(?:music|song|audio|story|it))?$/i;
+    const resumeRe = /^(?:please\s+)?(?:resume|unpause|continue|keep\s+playing)(?:\s+(?:the\s+)?(?:music|song|audio|story|it))?$/i;
+    const nextRe = /^(?:please\s+)?(?:(?:skip|next)(?:\s+(?:a|this|the|to\s+(?:the\s+)?)?)?(?:\s*(?:song|track|step|up))?|skip|next)$/i;
+    const snoozeRe = /^(?:please\s+)?snooze(?:\s+(?:the\s+)?alarm)?$/i;
+
+    if (stopRe.test(body)) return { type: 'stop_everything' };
+    if (pauseRe.test(body)) return { type: 'pause_music' };
+    if (resumeRe.test(body)) return { type: 'resume_music' };
+    if (nextRe.test(body)) return { type: 'next_track' };
+    if (snoozeRe.test(body)) return { type: 'snooze_alarm' };
+    return null;
+  }
+
+  // Google Assistant-style universal bare "STOP" (and "SNOOZE") ONLY while an alarm or timer is ringing!
+  // Never triggers during music or other media playback.
+  function matchRingingQuickStop(text, ringKind = '') {
+    if (ringKind !== 'alarm' && ringKind !== 'timer') return null;
+    const clean = String(text || '')
+      .toLowerCase()
+      .replace(/[.,!?;:'"()]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return null;
+
+    const body = clean.replace(/^(?:(?:hey|ok|okay)\s+)?(?:bobby|bobbie|bobbi|boby|bob)\s+/i, '').trim();
+    const ringStopRe = /^(?:please\s+)?(?:stop|stop\s+(?:it|now|ringing|the\s+alarm|alarm|the\s+timer|timer|that)|dismiss(?:\s+(?:the\s+)?(?:alarm|timer))?|cancel(?:\s+(?:the\s+)?(?:alarm|timer))?|turn\s+off(?:\s+the)?\s+(?:alarm|timer)|i\s*m\s+up|im\s+up|okay\s+stop|ok\s+stop)$/i;
+    const ringSnoozeRe = /^(?:please\s+)?snooze(?:\s+(?:the\s+)?alarm)?$/i;
+
+    if (ringStopRe.test(body)) return { type: 'dismiss_ring' };
+    if (ringKind === 'alarm' && ringSnoozeRe.test(body)) return { type: 'snooze_alarm' };
+    return null;
+  }
+
+  function stopRingQuickStopListener() {
+    if (ringQuickStopRec) {
+      try { ringQuickStopRec.onend = null; ringQuickStopRec.stop(); } catch (_) {}
+      ringQuickStopRec = null;
+    }
+  }
+
+  function startRingQuickStopListener() {
+    // If hands-free wake listener is already running, it handles ringing quick-stop directly!
+    if (studioWakeEnabled || studioVoiceBusy || !studioHudActivity.ringing || currentSlide !== 15) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    stopRingQuickStopListener();
+
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    ringQuickStopRec = rec;
+
+    rec.onresult = (ev) => {
+      if (!studioHudActivity.ringing) {
+        stopRingQuickStopListener();
+        return;
+      }
+      let latest = '';
+      let lastSeg = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const seg = ev.results[i][0].transcript || '';
+        latest += seg + ' ';
+        lastSeg = seg;
+      }
+      const hit =
+        matchRingingQuickStop(lastSeg.trim(), studioHudActivity.ringKind) ||
+        matchRingingQuickStop(latest.trim(), studioHudActivity.ringKind);
+      if (hit) {
+        stopRingQuickStopListener();
+        executeInstantVoiceCommand(hit, lastSeg.trim() || latest.trim());
+      }
+    };
+    rec.onerror = () => {
+      stopRingQuickStopListener();
+    };
+    rec.onend = () => {
+      ringQuickStopRec = null;
+      if (studioHudActivity.ringing && !studioWakeEnabled && !studioVoiceBusy && currentSlide === 15) {
+        setTimeout(() => startRingQuickStopListener(), 250);
+      }
+    };
+    try { rec.start(); } catch (_) { ringQuickStopRec = null; }
+  }
+
+  function executeInstantVoiceCommand(cmd, heardText = '') {
+    if (!cmd || !cmd.type) return false;
+    const now = Date.now();
+    if (now - lastInstantCmdAt < 650) return true;
+    lastInstantCmdAt = now;
+
+    if (cmd.type === 'dismiss_ring') {
+      const kindLabel = studioHudActivity.ringKind || 'alarm/timer';
+      studioHudActivity.ringing = false;
+      studioHudActivity.ringKind = '';
+      stopRingQuickStopListener();
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'dismiss_ring' } });
+      playStudioWakeChime(false);
+      appendLog(`🛑 [Quick-Stop] Heard "${heardText || 'stop'}" — silenced ringing ${kindLabel}!`, 'done-ok');
+    } else if (cmd.type === 'stop_everything') {
+      studioSpeakGen++;
+      if (studioVoiceCancelFn) studioVoiceCancelFn();
+      if (studioSpeakAudio) {
+        try { studioSpeakAudio.pause(); } catch (_) {}
+        studioSpeakAudio = null;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      studioVoiceBusy = false;
+      studioHudActivity = { active: false, musicPlaying: false, ringing: false, ringKind: '', morningActive: false, sleepActive: false };
+      stopRingQuickStopListener();
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'stop_everything' } });
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      playStudioWakeChime(false);
+      appendLog(`🛑 [Studio Voice] Heard "${heardText || 'stop'}" — stopped everything immediately!`, 'done-ok');
+      updateStudioWakeBtnUi();
+    } else if (cmd.type === 'pause_music') {
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'pause_music' } });
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      playStudioWakeChime(false);
+      appendLog(`⏸️ [Studio Voice] Instant pause ("${heardText}")`, 'done-ok');
+    } else if (cmd.type === 'resume_music') {
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'resume_music' } });
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      playStudioWakeChime(true);
+      appendLog(`▶️ [Studio Voice] Instant resume ("${heardText}")`, 'done-ok');
+    } else if (cmd.type === 'next_track') {
+      const uiType = studioHudActivity.morningActive ? 'skip_morning_step' : 'next_track';
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: uiType } });
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      playStudioWakeChime(true);
+      appendLog(`⏭️ [Studio Voice] Instant skip ("${heardText}")`, 'done-ok');
+    } else if (cmd.type === 'snooze_alarm') {
+      studioHudActivity.ringing = false;
+      studioHudActivity.ringKind = '';
+      stopRingQuickStopListener();
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'snooze_alarm' } });
+      sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      playStudioWakeChime(false);
+      appendLog(`😴 [Quick-Stop] Heard "${heardText || 'snooze'}" — snoozed alarm!`, 'done-ok');
+    }
+
+    // Flush wake-word recognition buffer so the same utterance never re-triggers
+    if (studioWakeEnabled && !studioVoiceBusy && currentSlide === 15) {
+      pauseStudioWakeWordTemporarily();
+      scheduleStudioWakeRestart(300);
+    }
+    return true;
+  }
 
   // Live AI Pipeline Latency X-Ray Telemetry Strip (Slide 15)
   let xrayState = null;
@@ -2839,7 +3359,7 @@
 
           const chunkMs = (input.length / ctx.sampleRate) * 1000;
           const elapsed = Date.now() - startedAt;
-          if (rms > 0.018) {
+          if (rms > 0.012) {
             speechStarted = true;
             silentMs = 0;
           } else if (speechStarted) {
@@ -2885,6 +3405,7 @@
   }
 
   async function speakStudioBobbyVoice(spokenText, onAudioReady = null) {
+    const myGen = ++studioSpeakGen;
     const elevenKey = $('elevenKey')?.value.trim() || '';
     const voiceId = $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb';
 
@@ -2902,8 +3423,10 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ elevenKey, elevenVoiceId: voiceId, text: spokenText }),
         });
+        if (myGen !== studioSpeakGen) return;
         if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
         const blob = await res.blob();
+        if (myGen !== studioSpeakGen) return;
         if (onAudioReady) onAudioReady(performance.now() - tStart, 'ElevenLabs');
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
@@ -2970,6 +3493,9 @@
         geminiModel: getGeminiModel(),
         persona: $('persona').value.trim(),
         mylesProfile: buildMylesProfilePrompt(),
+        userBirthday: getUserBirthday(),
+        ageFilter: getAgeFilterMode(),
+        mediaState: snap.mediaState,
         builtInCards: snap.cards,
         appStates: snap.appStates,
         history: studioVoiceHistory,
@@ -3066,16 +3592,19 @@
         renderStudioXray(xrayState);
       }
       sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
+      return d.action || null;
     } catch (err) {
       lastSimTrace = `❌ ${err.message}`;
       appendLog(`[Studio Voice] ❌ ${err.message}`, 'done-err');
       openConsole();
       sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
       if (activeCodeTab === 'tools' && inspectedAppId) renderStudioToolsPanel(getInspectedAppObj());
+      return null;
     }
   }
 
   function cancelStudioVoicePipeline() {
+    studioSpeakGen++;
     if (studioVoiceCancelFn) studioVoiceCancelFn();
     if (studioSpeakAudio) {
       try { studioSpeakAudio.pause(); } catch (_) {}
@@ -3089,18 +3618,34 @@
   }
 
   async function startStudioVoiceCapture(prefilledCommand = '') {
+    const cleanPrefill = String(prefilledCommand || '').trim();
+    if (cleanPrefill) {
+      const instantPre = matchInstantVoiceCommand(cleanPrefill);
+      if (instantPre) {
+        executeInstantVoiceCommand(instantPre, cleanPrefill);
+        return;
+      }
+    }
     if (studioVoiceBusy) return;
     studioVoiceBusy = true;
+    stopRingQuickStopListener();
     pauseStudioWakeWordTemporarily();
     updateStudioWakeBtnUi();
 
+    let shouldResumePausedMedia = false;
+
     try {
       stopNarration();
+      // Pause any playing music/radio/story cleanly BEFORE opening the mic so it never bleeds into Wit.ai!
+      sendStudioHudCmd({ type: 'uiCommand', data: { type: 'voice_capture_pause_media' } });
+      shouldResumePausedMedia = true;
       playStudioWakeChime(true);
 
-      let transcript = String(prefilledCommand || '').trim();
+      let transcript = cleanPrefill;
       const xray = {};
       if (!transcript) {
+        // Wait briefly for the wake chime & speaker buffer to go completely silent before recording the mic
+        await new Promise((r) => setTimeout(r, 260));
         const witToken = $('witToken')?.value.trim() || '';
         sendStudioHudCmd({
           type: 'studioState',
@@ -3144,12 +3689,26 @@
         return;
       }
 
-      await runStudioBobbyPipeline(transcript, { speak: true, xray });
+      // Fast-path instant media/stop commands (0ms — no Gemini delay, never resumes stopped music!)
+      const instantPost = matchInstantVoiceCommand(transcript);
+      if (instantPost) {
+        shouldResumePausedMedia = false;
+        executeInstantVoiceCommand(instantPost, transcript);
+        return;
+      }
+
+      const actionTaken = await runStudioBobbyPipeline(transcript, { speak: true, xray });
+      if (actionTaken && MEDIA_TOUCHING_ACTIONS.has(String(actionTaken.type || '').toLowerCase())) {
+        shouldResumePausedMedia = false;
+      }
     } catch (err) {
       appendLog(`[Studio Voice] ❌ ${err.message}`, 'done-err');
       openConsole();
       sendStudioHudCmd({ type: 'studioState', state: 'IDLE', subtitle: '' });
     } finally {
+      if (shouldResumePausedMedia) {
+        sendStudioHudCmd({ type: 'uiCommand', data: { type: 'voice_capture_resume_media' } });
+      }
       studioVoiceBusy = false;
       studioVoiceCancelFn = null;
       updateStudioWakeBtnUi();
@@ -3206,6 +3765,7 @@
       return;
     }
     pauseStudioWakeWordTemporarily();
+    stopRingQuickStopListener();
     const rec = new SR();
     rec.lang = 'en-US';
     rec.continuous = true;
@@ -3218,26 +3778,57 @@
     rec.onresult = (ev) => {
       if (!studioWakeEnabled || studioVoiceBusy) return;
       let latest = '';
+      let lastSeg = '';
       let isFinal = false;
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        latest += ev.results[i][0].transcript + ' ';
+        const seg = ev.results[i][0].transcript || '';
+        latest += seg + ' ';
+        lastSeg = seg;
         if (ev.results[i].isFinal) isFinal = true;
       }
-      const hit = extractWakeCommand(latest);
-      if (!hit) return;
+      const trimmedLatest = latest.trim();
+      const trimmedSeg = lastSeg.trim();
 
-      pendingTrailing = hit.trailing;
-      clearTimeout(wakeDebounce);
-      if (isFinal) {
-        appendLog(`[Studio Wake] Detected "Hey Bobby"${pendingTrailing ? ` + "${pendingTrailing}"` : ''}!`, 'done-ok');
-        startStudioVoiceCapture(pendingTrailing);
-      } else {
-        // Wait 650ms in case Myles is speaking a full inline command like "Hey Bobby, stop the timer"
-        wakeDebounce = setTimeout(() => {
-          if (!studioWakeEnabled || studioVoiceBusy) return;
-          appendLog(`[Studio Wake] Detected "Hey Bobby"${pendingTrailing ? ` + "${pendingTrailing}"` : ''}!`, 'done-ok');
+      // 1) Check "Hey Bobby..." wake word (including instant inline "Hey Bobby, stop the music!")
+      const hit = extractWakeCommand(trimmedLatest);
+      if (hit) {
+        pendingTrailing = hit.trailing;
+        clearTimeout(wakeDebounce);
+
+        // Instant zero-latency stop/pause/resume/skip/snooze right after "Hey Bobby"!
+        if (pendingTrailing) {
+          const instantInline = matchInstantVoiceCommand(pendingTrailing);
+          if (instantInline) {
+            executeInstantVoiceCommand(instantInline, trimmedLatest);
+            return;
+          }
+        }
+
+        if (isFinal && pendingTrailing) {
+          appendLog(`[Studio Wake] Detected "Hey Bobby" + "${pendingTrailing}"!`, 'done-ok');
           startStudioVoiceCapture(pendingTrailing);
-        }, 650);
+        } else {
+          // Wait briefly so inline commands like "Hey Bobby, stop the music" aren't split before arriving!
+          const waitMs = isFinal ? 320 : 650;
+          wakeDebounce = setTimeout(() => {
+            if (!studioWakeEnabled || studioVoiceBusy) return;
+            appendLog(`[Studio Wake] Detected "Hey Bobby"${pendingTrailing ? ` + "${pendingTrailing}"` : ''}!`, 'done-ok');
+            startStudioVoiceCapture(pendingTrailing);
+          }, waitMs);
+        }
+        return;
+      }
+
+      // 2) Universal bare "STOP" (and "SNOOZE") ONLY while an alarm or timer is actively ringing!
+      //    Never triggers for music or other media (those require "Hey Bobby").
+      if (studioHudActivity.ringing) {
+        const ringHit =
+          matchRingingQuickStop(trimmedSeg, studioHudActivity.ringKind) ||
+          matchRingingQuickStop(trimmedLatest, studioHudActivity.ringKind);
+        if (ringHit) {
+          clearTimeout(wakeDebounce);
+          executeInstantVoiceCommand(ringHit, trimmedSeg || trimmedLatest);
+        }
       }
     };
 
@@ -3267,6 +3858,7 @@
     studioWakeEnabled = false;
     pauseStudioWakeWordTemporarily();
     updateStudioWakeBtnUi();
+    if (studioHudActivity.ringing) startRingQuickStopListener();
   }
 
   $('studioWakeBtn')?.addEventListener('click', () => {
@@ -3357,13 +3949,17 @@
     'home-glance': 0,
     quests: 1,
     alarms: 2,
-    custom: 3,
+    morning: 3,
+    sleep: 4,
+    custom: 5,
   };
   const TARGET_LABEL_MAP = {
     'home-clock': 'Home Clock',
     'home-glance': 'Home',
     quests: 'Quests',
     alarms: 'Alarms',
+    morning: '☀️ Start My Day',
+    sleep: '🌙 Sleep Stories',
     custom: '★ My Apps',
   };
 
@@ -3726,11 +4322,449 @@
 
   loadStudioState();
 
+  // ===== AUTONOMOUS HARDWARE-IN-THE-LOOP (HIL) QA LAB (SLIDE 16) =====
+  let qaScenarios = [];
+  let qaRuns = [];
+  let qaActiveRunView = null;
+  let qaSelectedScenarioId = null;
+  let qaRunning = false;
+  let qaGitBranch = 'main';
+
+  $('qaLabTopBtn')?.addEventListener('click', () => {
+    goSlide(16, false);
+  });
+
+  function qaAppendLog(line) {
+    const el = $('qaLiveLog');
+    if (!el) return;
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    el.textContent += `[${ts}] ${line}\n`;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function renderQaBranchBadge() {
+    const badge = $('qaBranchBadge');
+    const revBtn = $('qaRevertBranchBtn');
+    if (badge) badge.textContent = `🌿 branch: ${qaGitBranch || 'main'}`;
+    if (revBtn) {
+      const isAuto = String(qaGitBranch || '').startsWith('qa-autofix/');
+      revBtn.style.display = isAuto ? 'inline-flex' : 'none';
+    }
+  }
+
+  function renderQaRunHistoryDropdown() {
+    const sel = $('qaRunHistorySelect');
+    if (!sel) return;
+    if (!qaRuns.length) {
+      sel.innerHTML = '<option value="">No runs yet</option>';
+      return;
+    }
+    const activeId = qaActiveRunView?.runId || qaRuns[0].runId;
+    sel.innerHTML = qaRuns
+      .map((r) => {
+        const s = r.summary || {};
+        const dt = new Date(r.startedAt || Date.now()).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        return `<option value="${escapeHtml(r.runId)}"${r.runId === activeId ? ' selected' : ''}>${dt} • ✅${s.passed || 0} 🛠️${s.healed || 0} ❌${s.failed || 0} (${r.mode})</option>`;
+      })
+      .join('');
+  }
+
+  function renderQaSummaryRow() {
+    const row = $('qaRunSummaryRow');
+    if (!row) return;
+    if (!qaActiveRunView) {
+      row.innerHTML = 'No runs yet — connect your Pi and click <strong>▶ Run Selected QA</strong>!';
+      return;
+    }
+    const r = qaActiveRunView;
+    const s = r.summary || {};
+    row.innerHTML = `<strong>${escapeHtml(r.runId)}</strong> • Mode: <strong>${escapeHtml(r.mode)}</strong> • ✅ ${s.passed || 0} Passed • 🛠️ ${s.healed || 0} Healed • ❌ ${s.failed || 0} Failed${r.gitBranch ? ` • 🌿 ${escapeHtml(r.gitBranch)}` : ''}`;
+  }
+
+  function getScenarioResultInView(scenarioId) {
+    return (qaActiveRunView?.results || []).find((r) => r.scenarioId === scenarioId) || null;
+  }
+
+  function renderQaScenarios() {
+    const list = $('qaScenariosList');
+    if (!list) return;
+    if (!qaScenarios.length) {
+      list.innerHTML = '<div class="qa-empty" style="padding:18px;">No scenarios yet. Click ✨ Generate!</div>';
+      return;
+    }
+    list.innerHTML = qaScenarios
+      .map((sc) => {
+        const res = getScenarioResultInView(sc.id);
+        const st = res?.status || 'pending';
+        const badgeTxt =
+          st === 'healed'
+            ? `🛠️ HEALED (${res.attempts}x)`
+            : st === 'passed'
+              ? `✅ PASS (${res.attempts}x)`
+              : st === 'failed'
+                ? `❌ FAIL (${res.attempts}x)`
+                : st === 'running'
+                  ? `⏳ TRY ${res.attempts || 1}`
+                  : `${(sc.steps || []).filter((x) => x.type === 'speak').length} spoken`;
+        return `
+          <div class="qa-scenario-row${sc.id === qaSelectedScenarioId ? ' selected' : ''}" data-qa-select="${escapeHtml(sc.id)}">
+            <input type="checkbox" data-qa-check="${escapeHtml(sc.id)}"${sc.enabled !== false ? ' checked' : ''} />
+            <div style="flex:1; min-width:0;">
+              <div class="qa-scenario-title">${escapeHtml(sc.title)}</div>
+              <div class="qa-scenario-meta">${escapeHtml(sc.category || 'general')} • ${(sc.steps || []).length} steps</div>
+            </div>
+            <span class="qa-badge ${escapeHtml(st)}">${escapeHtml(badgeTxt)}</span>
+          </div>`;
+      })
+      .join('');
+  }
+
+  function renderQaInspector() {
+    const body = $('qaInspectorBody');
+    const titleEl = $('qaInspectorTitle');
+    const badgeEl = $('qaInspectorBadge');
+    if (!body) return;
+
+    const sc = qaScenarios.find((s) => s.id === qaSelectedScenarioId) || qaScenarios[0];
+    if (!sc) return;
+    qaSelectedScenarioId = sc.id;
+    const res = getScenarioResultInView(sc.id);
+
+    if (titleEl) titleEl.textContent = `🎬 ${sc.title}`;
+    if (badgeEl) {
+      badgeEl.textContent = res ? `${res.status.toUpperCase()} • ${res.attempts} attempt(s)` : 'Not run yet';
+    }
+
+    const attempts = res?.attemptLogs || [];
+    const latest = attempts[attempts.length - 1] || null;
+
+    if (!latest) {
+      const stepsHtml = (sc.steps || [])
+        .map((st, idx) => {
+          const desc =
+            st.type === 'speak'
+              ? `🎙️ Speak: "${escapeHtml(st.text)}" (wait ${st.waitAfterSec ?? 4}s)`
+              : st.type === 'tap'
+                ? `👆 Tap: ${escapeHtml(st.selector || `Page ${st.page}`)}`
+                : st.type === 'screenshot'
+                  ? `📸 Screenshot: ${escapeHtml(st.label || 'checkpoint')}`
+                  : `⏳ Wait ${st.seconds ?? 2}s`;
+          return `<li>${idx + 1}. ${desc}</li>`;
+        })
+        .join('');
+      const expHtml = (sc.expected || []).map((e) => `<li>✓ ${escapeHtml(e)}</li>`).join('');
+      body.innerHTML = `
+        <div style="font-size:0.84rem; color:#cbd5e1;">
+          <strong>Scenario Script:</strong>
+          <ul style="margin:6px 0 12px 18px; line-height:1.6;">${stepsHtml}</ul>
+          <strong>Expected Outcomes (Graded by Gemini Multimodal Judge):</strong>
+          <ul style="margin:6px 0 0 18px; line-height:1.6; color:#94a3b8;">${expHtml}</ul>
+        </div>`;
+      return;
+    }
+
+    const v = latest.verdict || {};
+    const art = latest.artifacts || {};
+    const shotsHtml = (art.screenshots || []).length
+      ? `<div class="qa-shots-strip">${art.screenshots
+          .map(
+            (sh) => `<a class="qa-shot-card" href="${escapeHtml(sh.url)}" target="_blank" title="Open full 1024×600 PNG">
+              <img src="${escapeHtml(sh.url)}" alt="${escapeHtml(sh.label)}" />
+              <span>📸 ${escapeHtml(sh.label)}</span>
+            </a>`
+          )
+          .join('')}</div>`
+      : '<div style="font-size:0.78rem; color:var(--text-dim);">No screenshots captured.</div>';
+
+    const patchesHtml = attempts
+      .filter((a) => a.patch && a.patch.applied)
+      .map(
+        (a) => `
+        <div style="margin-top:8px;">
+          <div style="font-size:0.8rem; font-weight:700; color:#7dd3fc;">🛠️ Auto-Heal Patch (Attempt ${a.attempt} • commit ${escapeHtml(a.patch.commit || '')}): ${escapeHtml(a.patch.summary)}</div>
+          <pre class="qa-diff-pre">${escapeHtml(a.patch.diff || '')}</pre>
+        </div>`
+      )
+      .join('');
+
+    body.innerHTML = `
+      <div class="qa-media-grid">
+        <div class="qa-media-card">
+          <strong style="font-size:0.8rem;">🎥 Recorded 7" Pi Screen Video (with Muxed Silent Audio)</strong>
+          ${art.videoUrl ? `<video controls src="${escapeHtml(art.videoUrl)}"></video>` : '<div style="font-size:0.78rem; color:var(--text-dim); margin-top:8px;">No MP4 captured (install wf-recorder via Run).</div>'}
+        </div>
+        <div class="qa-media-card">
+          <strong style="font-size:0.8rem;">🔊 Recorded Pi Virtual Speaker Audio</strong>
+          ${art.audioUrl ? `<audio controls src="${escapeHtml(art.audioUrl)}"></audio>` : '<div style="font-size:0.78rem; color:var(--text-dim); margin-top:8px;">No WAV captured.</div>'}
+          <div style="margin-top:10px; font-size:0.78rem; color:#cbd5e1; line-height:1.45;">
+            <div><strong>🗣️ Spoken into Virtual Mic:</strong></div>
+            <div style="color:#6ee7b7; font-family:var(--font-mono); margin-top:3px;">${(latest.spokenLines || []).map((l) => `"${escapeHtml(l)}"`).join(' → ') || '(touch only)'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="qa-media-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="font-size:0.84rem;">🧠 Gemini Multimodal Judge Verdict (Attempt ${latest.attempt}/${res.attempts})</strong>
+          <span class="qa-badge ${escapeHtml(res.status)}">${v.passed ? '✅ PASSED' : '❌ FAILED'} • Score ${Math.round((v.score || 0) * 100)}%</span>
+        </div>
+        <div style="font-size:0.81rem; margin-top:8px; line-height:1.5; color:#e2e8f0;">
+          <div><strong>👂 Audio Analysis:</strong> ${escapeHtml(v.audioSummary || '—')}</div>
+          <div style="margin-top:4px;"><strong>👀 Visual Analysis:</strong> ${escapeHtml(v.visualSummary || '—')}</div>
+          ${v.rootCause ? `<div style="margin-top:6px; color:#fda4af;"><strong>🔎 Root Cause:</strong> ${escapeHtml(v.rootCause)}</div>` : ''}
+          ${(v.failedExpectations || []).length ? `<ul style="margin:6px 0 0 18px; color:#fda4af;">${v.failedExpectations.map((f) => `<li>✗ ${escapeHtml(f)}</li>`).join('')}</ul>` : ''}
+        </div>
+      </div>
+
+      <div>
+        <strong style="font-size:0.8rem; display:block; margin-bottom:6px;">📸 Keyframe Screenshots (Click to open full size)</strong>
+        ${shotsHtml}
+      </div>
+
+      ${patchesHtml}
+    `;
+  }
+
+  async function loadQaState() {
+    try {
+      const res = await fetch('/api/qa/state', { cache: 'no-store' });
+      const data = await res.json();
+      if (!data.ok) return;
+      qaGitBranch = data.gitBranch || 'main';
+      qaScenarios = data.scenarios || [];
+      qaRuns = data.runs || [];
+      if (!qaActiveRunView && qaRuns.length) qaActiveRunView = qaRuns[0];
+      if (!qaSelectedScenarioId && qaScenarios.length) qaSelectedScenarioId = qaScenarios[0].id;
+      renderQaBranchBadge();
+      renderQaRunHistoryDropdown();
+      renderQaSummaryRow();
+      renderQaScenarios();
+      renderQaInspector();
+    } catch (_) {}
+  }
+
+  $('qaScenariosList')?.addEventListener('click', (e) => {
+    const chk = e.target.closest('[data-qa-check]');
+    if (chk) {
+      e.stopPropagation();
+      const id = chk.dataset.qaCheck;
+      const sc = qaScenarios.find((s) => s.id === id);
+      if (sc) {
+        sc.enabled = chk.checked;
+        fetch('/api/qa/scenarios', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenarios: qaScenarios }),
+        }).catch(() => {});
+      }
+      return;
+    }
+    const row = e.target.closest('[data-qa-select]');
+    if (row) {
+      qaSelectedScenarioId = row.dataset.qaSelect;
+      renderQaScenarios();
+      renderQaInspector();
+    }
+  });
+
+  $('qaRunHistorySelect')?.addEventListener('change', (e) => {
+    qaActiveRunView = qaRuns.find((r) => r.runId === e.target.value) || qaRuns[0] || null;
+    renderQaSummaryRow();
+    renderQaScenarios();
+    renderQaInspector();
+  });
+
+  $('qaGenBtn')?.addEventListener('click', async () => {
+    const btn = $('qaGenBtn');
+    btn.disabled = true;
+    btn.textContent = '✨ Thinking...';
+    qaAppendLog('Asking Gemini to design fresh HIL test scenarios...');
+    try {
+      const res = await fetch('/api/qa/generate-scenarios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          geminiKey: $('geminiKey')?.value.trim() || '',
+          geminiModel: 'gemini-3.5-flash-lite',
+          focus: $('qaGenFocusInput')?.value.trim() || '',
+          replace: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      qaScenarios = data.scenarios || qaScenarios;
+      qaAppendLog(`✅ Added ${(data.generated || []).length} new Gemini QA scenario(s)!`);
+      renderQaScenarios();
+      renderQaInspector();
+    } catch (err) {
+      qaAppendLog(`❌ Scenario generator failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ Generate';
+    }
+  });
+
+  $('qaRunBtn')?.addEventListener('click', async () => {
+    if (qaRunning) return;
+    const ssh = getPayload().ssh;
+    if (!ssh.host || (ssh.authMode === 'pass' && !ssh.password)) {
+      toggleSshPopover(true);
+      $('qaLiveStatus').textContent = '⚠️ Enter your Raspberry Pi SSH host & password in the top-right Pi popover first!';
+      qaAppendLog('⚠️ Enter your Raspberry Pi SSH host & password in the top-right Pi popover first!');
+      return;
+    }
+    const selectedIds = qaScenarios.filter((s) => s.enabled !== false).map((s) => s.id);
+    if (!selectedIds.length) {
+      qaAppendLog('⚠️ Check at least one scenario to run!');
+      return;
+    }
+
+    qaRunning = true;
+    $('qaRunBtn').style.display = 'none';
+    $('qaAbortBtn').style.display = 'inline-flex';
+    $('qaLiveBanner')?.classList.add('running');
+    $('qaSilentPill').style.display = 'inline-flex';
+    $('qaLiveStatus').textContent = 'Starting silent HIL QA suite on Raspberry Pi...';
+    $('qaLiveLog').textContent = '';
+
+    try {
+      const res = await fetch('/api/qa/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ssh,
+          geminiKey: $('geminiKey')?.value.trim() || '',
+          elevenKey: $('elevenKey')?.value.trim() || '',
+          elevenVoiceId: $('elevenVoiceId')?.value.trim() || 'JBFqnCBsd6RMkjVDRZzb',
+          scenarioIds: selectedIds,
+          mode: $('qaModeSelect')?.value || 'audit',
+          fixerModel: $('qaFixerModelSelect')?.value || 'gemini-3-flash-preview',
+          judgeModel: 'gemini-3-flash-preview',
+          maxAttempts: Number($('qaMaxAttemptsSelect')?.value || 3),
+          voiceSource: $('qaVoiceSourceSelect')?.value || 'macos',
+        }),
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      const handleQaEvt = (block) => {
+        const line = block.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) return;
+        const evt = JSON.parse(line.slice(6));
+        if (evt.type === 'status') {
+          $('qaLiveStatus').textContent = String(evt.data || '');
+          qaAppendLog(String(evt.data || ''));
+        } else if (evt.type === 'log') {
+          qaAppendLog(String(evt.data || ''));
+        } else if (evt.type === 'speaking') {
+          const box = $('qaSpeakingBox');
+          if (evt.data?.active) {
+            box.style.display = 'flex';
+            $('qaSpeakingText').textContent = `"${evt.data.text}"`;
+            qaAppendLog(`🎙️ Speaking into virtual mic: "${evt.data.text}"`);
+          } else {
+            box.style.display = 'none';
+          }
+        } else if (evt.type === 'run_start' || evt.type === 'run_done') {
+          qaActiveRunView = evt.data;
+          if (evt.data?.gitBranch) qaGitBranch = evt.data.gitBranch;
+          renderQaBranchBadge();
+          renderQaSummaryRow();
+          renderQaScenarios();
+          renderQaInspector();
+          if (evt.type === 'run_done') {
+            $('qaLiveStatus').textContent = `Finished ${evt.data.runId} — ✅ ${evt.data.summary.passed} passed, 🛠️ ${evt.data.summary.healed} healed, ❌ ${evt.data.summary.failed} failed!`;
+            loadQaState();
+          }
+        } else if (evt.type === 'scenario_update') {
+          qaActiveRunView = evt.data.runRecord;
+          qaSelectedScenarioId = evt.data.result?.scenarioId || qaSelectedScenarioId;
+          if (qaActiveRunView?.gitBranch) qaGitBranch = qaActiveRunView.gitBranch;
+          renderQaBranchBadge();
+          renderQaSummaryRow();
+          renderQaScenarios();
+          renderQaInspector();
+        } else if (evt.type === 'error') {
+          $('qaLiveStatus').textContent = `❌ ${evt.data}`;
+          qaAppendLog(`❌ ${evt.data}`);
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        const blocks = buf.split('\n\n');
+        buf = blocks.pop() || '';
+        for (const b of blocks) handleQaEvt(b);
+      }
+      if (buf.trim()) handleQaEvt(buf);
+    } catch (err) {
+      qaAppendLog(`❌ QA Run error: ${err.message}`);
+    } finally {
+      qaRunning = false;
+      $('qaRunBtn').style.display = 'inline-flex';
+      $('qaAbortBtn').style.display = 'none';
+      $('qaLiveBanner')?.classList.remove('running');
+      $('qaSilentPill').style.display = 'none';
+      $('qaSpeakingBox').style.display = 'none';
+    }
+  });
+
+  $('qaAbortBtn')?.addEventListener('click', async () => {
+    await fetch('/api/qa/abort', { method: 'POST' }).catch(() => {});
+    qaAppendLog('⏹ Abort requested — finishing current step & restoring normal Pi audio...');
+  });
+
+  $('qaRestoreAudioBtn')?.addEventListener('click', async () => {
+    const ssh = getPayload().ssh;
+    if (!ssh.host || (ssh.authMode === 'pass' && !ssh.password)) {
+      toggleSshPopover(true);
+      qaAppendLog('⚠️ Enter your Raspberry Pi SSH password in the top-right Pi popover first!');
+      return;
+    }
+    qaAppendLog('🔊 Restoring normal Pi HDMI speakers & Movo GM-7 microphone...');
+    const res = await fetch('/api/qa/restore-audio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ssh }),
+    });
+    const d = await res.json();
+    qaAppendLog(d.ok ? '✅ Normal Pi HDMI speakers & Movo GM-7 restored!' : `❌ ${d.error}`);
+  });
+
+  $('qaRevertBranchBtn')?.addEventListener('click', async () => {
+    const baseBranch = qaActiveRunView?.baseBranch || 'main';
+    const branchName = qaGitBranch;
+    if (!confirm(`Switch back to "${baseBranch}" and delete auto-fix branch "${branchName}"?`)) return;
+    const res = await fetch('/api/qa/revert-branch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseBranch, branchName }),
+    });
+    const d = await res.json();
+    if (d.ok) {
+      qaGitBranch = d.currentBranch || baseBranch;
+      renderQaBranchBadge();
+      qaAppendLog(`↩ Reverted to branch "${qaGitBranch}".`);
+    }
+  });
+
+  $('qaExportJsonBtn')?.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(qaRuns, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bobby-qa-runs-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+
   // Restore exact slide & Slide 15 BOBBY-DEX tab from the address bar on page load/refresh
   const initialRoute = parseRouteFromUrl();
   activeStudioHudPage = initialRoute.hudPage;
   goSlide(initialRoute.slide, false, { replaceUrl: true, hudPage: initialRoute.hudPage });
   $('studioHudFrame')?.addEventListener('load', () => {
+    syncProfileConfigToHud();
     if (currentSlide === 15) {
       sendStudioHudCmd({ type: 'gotoPage', page: activeStudioHudPage });
     }

@@ -4,7 +4,8 @@
   "description": "Interactive Mission Control & SSH/SFTP Deployer for Project Bobby (Raspberry Pi 4 AI Assistant)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "node --watch server.js"
   },
   "dependencies": {
     "express": "^4.21.2",
