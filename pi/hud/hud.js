@@ -302,6 +302,16 @@
     dot.addEventListener('click', () => goToPage(Number(dot.dataset.goto)));
   });
 
+  const SCANNER_ID = 'app-5e873b54';
+  let dexRows;
+  function scannerVisible() {
+    return Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth)) === 5 && !document.hidden;
+  }
+  function refreshScannerState() {
+    const state = reportedAppStates[SCANNER_ID];
+    if (state) publishAppState(SCANNER_ID, { ...state, visible:scannerVisible() });
+  }
+  document.addEventListener('visibilitychange', refreshScannerState);
   let lastReportedPage = -1;
   let pageReportTimer = null;
   pager.addEventListener('scroll', () => {
@@ -310,6 +320,7 @@
     clearTimeout(pageReportTimer);
     pageReportTimer = setTimeout(() => {
       const settled = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+      refreshScannerState();
       if (settled !== lastReportedPage && window.parent && window.parent !== window) {
         lastReportedPage = settled;
         window.parent.postMessage({ type: 'bobbyPageChanged', page: settled }, '*');
@@ -4631,7 +4642,10 @@
     const appId = frame?.closest('.custom-app-card')?.dataset.appId;
     if (!appId || appId !== e.data.appId) return;
     const { type, requestId, tool, result, error, state, key, value } = e.data;
-    if (type === 'bobbyInnerAppState') publishAppState(appId, state || {});
+    if (type === 'bobbyInnerAppState') {
+      publishAppState(appId, appId === SCANNER_ID
+        ? { ...reportedAppStates[appId], ...state, visible:scannerVisible() } : state || {});
+    }
     if (type === 'bobbyInnerToolResult' && requestId) sendToolResultOut(requestId, appId, tool, result, error);
     if (type === 'bobbySave' && typeof key === 'string' && typeof value === 'string') {
       try { localStorage.setItem('bobby_app_' + appId + '_' + key, value); } catch (_) {}
@@ -4639,7 +4653,7 @@
     if (type !== 'bobbyLookup') return;
     const { kind, query, limit } = e.data;
     const url = kind === 'images'
-      ? '/api/apps/image-search?' + new URLSearchParams({ q: query, limit })
+      ? '/api/apps/image-search?' + new URLSearchParams({ q: query, limit, source:appId === SCANNER_ID ? 'pokedex' : 'images' })
       : '/api/apps/proxy?' + new URLSearchParams({ url: query });
     const reply = { type: 'bobbyLookupResult', requestId };
     try {
@@ -4786,6 +4800,9 @@
     });
   <\/script>
   <script>
+    ${app.id === SCANNER_ID && dexRows && typeof scannerControls === 'function'
+      ? `window.api.scanner = load => (${scannerControls.toString()})((${createDex.toString()})(${JSON.stringify(dexRows).replaceAll('<', '\\u003c')}),root,api,load);`
+      : ''}
     ${safeJs}
   <\/script>
 </body>
@@ -4977,6 +4994,12 @@
       if (!res.ok) throw new Error('No custom apps file');
       const apps = await res.json();
       const allApps = Array.isArray(apps) ? apps : [];
+      if (!dexRows && allApps.some(a => a.id === SCANNER_ID)) {
+        try {
+          const rows = await (await fetch('./pokedex.json')).json();
+          if (Array.isArray(rows)) dexRows = rows;
+        } catch (_) { /* Other mini apps must still mount. */ }
+      }
 
       const builtInMods = [];
       const standaloneApps = [];
@@ -5256,6 +5279,7 @@
             if (d.userBirthday) userProfileConfig.birthday = d.userBirthday;
             if (d.ageFilter) userProfileConfig.ageFilter = d.ageFilter;
             syncUserProfileSettingsUi();
+            refreshScannerState();
             if (d.cards) { cardsData = d.cards; deviceCardsReady = true; }
             renderAllCards();
             if (d.latestResponse) renderResponseSummary(d.latestResponse, false);

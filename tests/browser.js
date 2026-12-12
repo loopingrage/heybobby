@@ -10,13 +10,16 @@ async function check(browser, origin) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   let lookups = 0;
+  const scans = [];
   const sample = { id: 'app-test', title: 'Sample', target:'custom', tools:[], js:'', html:'<p>Sample</p>' };
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (!url.pathname.startsWith('/api/')) return route.continue();
     if (url.pathname === '/api/apps/image-search') {
-      const meta = { id:25, name:'pikachu', types:['electric'], stats:{ hp:35,attack:55,defense:40,speed:90 } };
+      const name = url.searchParams.get('q');
+      scans.push(name);
+      const meta = { id:25, name, types:['electric'], stats:{ hp:35,attack:55,defense:40,speed:90 } };
       return route.fulfill({ json:{ok:true, images:[{ title:'Pikachu',meta,url:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' }]} });
     }
     if (url.pathname === '/api/music/yt-stream') {
@@ -114,6 +117,27 @@ async function check(browser, origin) {
   await page.reload();
   await scanner.locator('#shinyBtn').waitFor();
   assert.equal(await scanner.locator('body').evaluate(() => window.api.load('shinyMode')), true);
+  const command = (tool,params) => send({type:'app_tool_call',appId:'app-5e873b54',tool,params});
+  const scan = name => command('scan_card',{name});
+  await scan('ray quasar');
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Rayquaza/i).waitFor();
+  assert.equal(scans.at(-1),'rayquaza');
+  await scan('nidoran');
+  await scanner.getByText('Which one did you mean?').waitFor();
+  await command('choose_card',{position:2});
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Nidoran/i).waitFor();
+  assert.equal(scans.at(-1),'nidoran-m');
+  await scan('geng');
+  await scanner.getByText('Teach this name').first().click();
+  await scanner.getByText('Save shortcut').click();
+  await page.waitForFunction(() => localStorage.getItem('bobby_app_app-5e873b54_pronunciations')?.includes('gengar'));
+  await page.reload();
+  await scanner.locator('#flipCard').waitFor();
+  await scan('geng');
+  await scanner.locator('#cardStatusLine').getByText(/Scanned Gengar/i).waitFor();
+  await scanner.getByText('Teach Bobby',{exact:true}).first().click();
+  await scanner.getByText('Forget').click();
+  await page.waitForFunction(() => localStorage.getItem('bobby_app_app-5e873b54_pronunciations') === '[]');
   console.log('HUD pages, quiet time, memory, playback and isolated scanner passed');
 
   await page.setViewportSize({ width:1280,height:720 });

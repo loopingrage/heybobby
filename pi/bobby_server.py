@@ -134,7 +134,7 @@ class BobbyAppRuntime:
 
     def _hud_version(self) -> str:
         parts = []
-        for fn in ("index.html", "hud.css", "hud.js", "custom_apps.json"):
+        for fn in ("index.html", "hud.css", "hud.js", "scanner.js", "pokedex.json", "custom_apps.json"):
             p = os.path.join(HUD_DIR, fn)
             try:
                 st = os.stat(p)
@@ -504,6 +504,9 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                             push_img({"url": home_art, "thumb": home_art, "title": f"{pd.get('name')} (3D Home)", "source": "PokéAPI", "meta": meta})
                 except Exception:
                     pass
+
+            if qs.get("source") == ["pokedex"]:
+                return self._send_json({"ok": True, "query": q, "images": images[:limit]})
 
             # 2) Openverse (SafeSearch mature=false)
             if len(images) < limit:

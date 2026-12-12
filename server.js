@@ -366,7 +366,7 @@ function shellEscape(str) {
 
 function hudDeploymentFiles(home, sources) {
   const files = {};
-  for (const name of ['index.html', 'hud.css', 'hud.js', 'custom_apps.json', 'noto-emoji.woff2', 'noto-emoji-LICENSE.txt']) {
+  for (const name of ['index.html', 'hud.css', 'hud.js', 'scanner.js', 'pokedex.json', 'custom_apps.json', 'noto-emoji.woff2', 'noto-emoji-LICENSE.txt']) {
     files[`${home}/bobby/hud/${name}`] = sources['hud/' + name] ?? fs.readFileSync(path.join(PI_DIR, 'hud', name));
   }
   return files;
@@ -2175,6 +2175,8 @@ app.get('/api/apps/image-search', async (req, res) => {
         }
       } catch (_) {}
     }
+
+    if (req.query.source === 'pokedex') return res.json({ok:true, query:q, images:images.slice(0,limit)});
 
     // 2) SafeSearch-enforced Openverse (Creative Commons images, mature=false)
     if (images.length < limit) {

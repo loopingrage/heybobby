@@ -2,7 +2,9 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
+from urllib.parse import quote
 import subprocess
 import threading
 import time
@@ -897,6 +899,58 @@ def parse_wit_response(text: str) -> str:
     return best_text
 
 
+SCANNER_ID = "app-5e873b54"
+
+
+def scanner_hints(state):
+    """Send only public Pokédex terms. Never send user-entered shortcuts."""
+    if not state.get("visible"):
+        return ""
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "hud", "pokedex.json")) as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    index = {row[0]: row for row in rows}
+    current = index.get(_dex_id(state.get("pokedexId")))
+    favorites = state.get("favoriteIds")
+    ids = [_dex_id(v) for v in favorites[:12]] if isinstance(favorites, list) else []
+    if current:
+        ids += [row[0] for row in rows if row[2] == current[2] and row[3]]
+    ids += [384, 150, 6, 25, 133, 448, 94, 658, 130, 493]
+    synonyms = {"rayquaza": ["ray quasar"], "mewtwo": ["mew two"], "gyarados": ["gary dose"]}
+    words = []
+    for number in dict.fromkeys(ids):
+        if number in index:
+            row = index[number]
+            name = (row[3] or row[1]).replace("-", " ")
+            words.append({"keyword": name, "synonyms": synonyms.get(name, [])})
+    return json.dumps({"pokemon": words[:20]}, separators=(",", ":"))
+
+
+def _dex_id(value):
+    return value if type(value) is int else None
+
+
+def scanner_command(text, state):
+    # Let ordinary conversation and other tools go through the usual assistant.
+    if not state:
+        return None
+    clean = re.sub(r"^(?:(?:hey )?bobby[, ]+)?(?:please )?", "", text.strip(), flags=re.I)
+    clean = clean.rstrip(" .!?")
+    base = {"type": "app_tool_call", "appId": SCANNER_ID}
+    if state.get("visible") and state.get("choiceCount") in (1, 2, 3):
+        choice = re.fullmatch(r"(?:(?:pick|choose) )?(?:the )?(first|second|third|one|two|three|1|2|3)(?: one)?", clean.lower())
+        if choice:
+            n = "first second third one two three 1 2 3".split().index(choice[1]) % 3 + 1
+            if n <= state["choiceCount"]:
+                return dict(base, tool="choose_card", params={"position": n})
+    scan = re.fullmatch(r"(?:(?:can|could) you )?scan(?:d?\s+|(?!(?:ner|ning|ned|dal)\b)(?=[a-z]{3}))(?:pok[eé]mon )?(.{1,64}?)(?: please)?", clean, re.I)
+    if scan:
+        return dict(base, tool="scan_card", params={"name": scan[1]})
+    return None
+
+
 class BobbyAssistant:
     def __init__(self, on_state_change, on_audio_level=None, on_response=None, card_store=None, on_ui_command=None, tool_broker=None):
         self.on_state_change = on_state_change
@@ -1205,12 +1259,13 @@ class BobbyAssistant:
             "Authorization": f"Bearer {token}",
             "Content-Type": "audio/wav",
         }
-        resp = requests.post(
-            "https://api.wit.ai/speech?v=20240304",
-            headers=headers,
-            data=wav_bytes,
-            timeout=25,
-        )
+        url = "https://api.wit.ai/speech?v=20240304"
+        hints = scanner_hints(self.tool_broker.get_states().get(SCANNER_ID, {}))
+        # Wit expects percent-encoded JSON, including %20 for spaces.
+        endpoint = url + "&entities=" + quote(hints, safe="") if hints else url
+        resp = requests.post(endpoint, headers=headers, data=wav_bytes, timeout=25)
+        if hints and resp.status_code in (400, 413, 414, 422):
+            resp = requests.post(url, headers=headers, data=wav_bytes, timeout=25)
         resp.raise_for_status()
         return parse_wit_response(resp.text).strip()
 
@@ -1550,6 +1605,10 @@ class BobbyAssistant:
             self.on_ui_command({"type": instant})
             self.play_chime(ascending=(instant in ("resume_music", "next_track", "skip_morning_step")))
             return {"type": instant}
+        command = scanner_command(user_text, self.tool_broker.get_states().get(SCANNER_ID))
+        if command:
+            self.on_ui_command(command)
+            return command
         entry = self.ask_gemini(user_text)
         # Use a background thread for TTS to prevent blocking the main engine loop,
         # allowing the wake-word detector to catch interruptions (Next/Stop) during speech.

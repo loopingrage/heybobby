@@ -50,3 +50,11 @@ Tap **Stop** to end just this alarm. You can also say “Stop” while it's ring
 On the Pi desktop, double-click **Open Bobby**. If the desktop asks, choose **Execute**. You can also find **Open Bobby** under Accessories or run `~/bobby/open-bobby.sh` in a Pi terminal. Leave the display open for scheduled alarms. Closing it stops the clock that checks them, even when the voice service stays on.
 
 Mission Control installs these shortcuts with the full code upload. To recreate them on the Pi, run `bash ~/bobby/open-bobby.sh --install`.
+
+## Teach Bobby a Pokémon name
+
+Say **Hey Bobby**, wait for the chime, then **scan Rayquaza**. Try **scan number 384** too. The star saves favorites. **Family** shows other species from the same evolution family.
+
+Try **scan Nidoran**. When you see two cards, tap one or say **Hey Bobby**, then **the second one**. Just picking a card opens it once.
+
+To make a correction stick, tap **Teach this name**. Check both boxes before saving. You can also open **Teach Bobby** to enter a sound-alike yourself. Try “rain dragon” for Rayquaza. Repeat the scan, then use **Forget** to see what changes. These shortcuts are private to this browser and don't change the shared speech model. A real Pokédex name always wins over a shortcut.
