@@ -161,17 +161,20 @@ async function checkAlarm(browser, port) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const activity = [];
   let muted = false;
   const alarm = { id:'early', enabled:true, time:'07:15', label:'School', run_morning_routine:true };
   const cards = { alarms:[alarm], timers:[], homework:[], reminders:[], memories:[] };
   await page.route('**/api/**', route => {
     const req = route.request();
+    if (req.url().endsWith('/activity')) activity.push(req.postDataJSON());
     if (req.url().endsWith('/speaker') && req.method() === 'POST') muted = req.postDataJSON().muted;
     return route.fulfill({json:{ok:true, muted}});
   });
   await page.addInitScript(cards => {
     window.EventSource = class {
       constructor() {
+        window.sendState = (state,subtitle)=>this.onmessage({data:JSON.stringify({type:'state',data:{state,subtitle}})});
         queueMicrotask(() => this.onmessage({data:JSON.stringify({ type:'init', data:{ state:'IDLE', cards } })}));
       }
     };
@@ -184,6 +187,11 @@ async function checkAlarm(browser, port) {
   await stop.click();
   await page.clock.fastForward(1000);
   assert(!await page.isVisible('#morningOverlay.active'));
+  assert(activity.some(e=>e.control==='ringStopBtn'));
+  await page.evaluate(()=>window.sendState('LISTENING','follow:choose:10'));
+  assert.equal(await page.locator('#bobbyHaloLabel').innerText(),'Say a name or number');
+  assert(!await page.isVisible('#voiceOverlay.open'));
+  await page.evaluate(()=>window.sendState('IDLE',''));
   await page.reload();
   await page.clock.fastForward(2000);
   assert(!await stop.isVisible());
@@ -201,6 +209,19 @@ async function checkAlarm(browser, port) {
   assert(!await stop.isVisible());
   assert.deepEqual(errors, []);
   await page.close();
+  const family = await browser.newPage();
+  await family.route('**/api/family/activity',route=>route.fulfill({json:{rows:[{
+    ts:'2026-01-01T07:00:00',event:'transcript',text:'<b>scan</b>',session:'a',turn:'1'
+  }]}}));
+  await family.goto('http://localhost:'+port+'/activity.html');
+  await family.fill('#password','example');
+  await family.getByText('View day').click();
+  await family.locator('summary').click();
+  assert.equal(await family.locator('article span b').count(),0);
+  assert.equal(await family.inputValue('#password'),'');
+  await family.click('#lock');
+  assert.equal(await family.locator('article').count(),0);
+  await family.close();
   console.log('Alarm stop, restart suppression, speaker control and timeout passed');
 }
 

@@ -110,6 +110,7 @@ function scannerControls(dex, root, api, load) {
   }
   function button(parent,text,handler) {
     const b = add(parent,'button',text);
+    b.dataset.control = text;
     b.type = 'button';
     b.className = 'dex-btn';
     b.onclick = handler;

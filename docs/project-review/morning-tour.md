@@ -58,3 +58,5 @@ Say **Hey Bobby**, wait for the chime, then **scan Rayquaza**. Try **scan number
 Try **scan Nidoran**. When you see two cards, tap one or say **Hey Bobby**, then **the second one**. Just picking a card opens it once.
 
 To make a correction stick, tap **Teach this name**. Check both boxes before saving. You can also open **Teach Bobby** to enter a sound-alike yourself. Try “rain dragon” for Rayquaza. Repeat the scan, then use **Forget** to see what changes. These shortcuts are private to this browser and don't change the shared speech model. A real Pokédex name always wins over a shortcut.
+
+See [Family activity and conversations](conversations.md) for hands-free choices, listening windows and the family timeline.

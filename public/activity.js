@@ -5,7 +5,22 @@ function summarize(rows) {
     const gap=(Date.parse(use[i+1]?.ts)-Date.parse(r.ts))/1000;
     seconds += gap>=0 && gap<=30 ? gap : 5;
   });
-  return {seconds, commands:rows.filter(r=>r.event==='transcript' && r.text).length,
+  // Count turns that actually yielded speech, excluding idle listening windows.
+  const starts=new Map();
+  const intervals=new Map();
+  for (const r of rows) {
+    if (!r.turn) continue;
+    const t=Date.parse(r.ts);
+    if (['wake','mic','follow_up'].includes(r.event)) starts.set(r.turn,t);
+    if (r.event==='transcript' && r.text && starts.has(r.turn)) {
+      intervals.set(r.turn,[starts.get(r.turn),t]);
+    }
+    if (['speech','end','confirmed','reply','builtin','error'].includes(r.event) && intervals.has(r.turn))
+      intervals.get(r.turn)[1]=t;
+  }
+  let voice=0;
+  for (const [start,end] of intervals.values()) voice+=Math.max(0,Math.min(60,(end-start)/1000));
+  return {voice,seconds:Math.max(seconds,voice), commands:rows.filter(r=>r.event==='transcript' && r.text).length,
     taps:rows.filter(r=>r.event==='tap').length};
 }
 if (typeof module !== 'undefined') module.exports = {summarize};
@@ -31,9 +46,9 @@ else {
     return el;
   }
   function render(rows) {
-    const {seconds,commands,taps}=summarize(rows);
+    const {voice,seconds,commands,taps}=summarize(rows);
     const duration=Math.floor(seconds/60)+'m '+Math.floor(seconds%60)+'s';
-    for (const [name,value] of [['Estimated active time',duration],['Voice commands',commands],['Taps',taps]]) {
+    for (const [name,value] of [['Estimated active time',duration],['Voice time',Math.round(voice)+'s'],['Voice commands',commands],['Taps',taps]]) {
       const box=add($('totals'),'div');
       add(box,'small',name);
       add(box,'strong',value);
@@ -46,7 +61,7 @@ else {
     for (const group of [...groups.values()].reverse()) {
       const panel=add($('timeline'),'details');
       const first=group[0];
-      const label=group.find(r=>r.event==='transcript' && r.text)?.text || first.control || first.event;
+      const label=group.find(r=>['transcript','text'].includes(r.event) && r.text)?.text || group.find(r=>r.control)?.control || first.event;
       add(panel,'summary',first.ts.slice(11,19)+'  ·  '+label.slice(0,68)+'  ·  '+group.length+' events');
       panel.ontoggle=()=>{
         if (!panel.open || panel.children.length>1) return;

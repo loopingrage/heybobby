@@ -7,7 +7,7 @@
     for (const type of ['click','change','submit']) document.addEventListener(type, e => {
       if (!e.isTrusted) return;
       const el = e.target.closest('#cornerBrand,#talkCard,button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
-      const id = el.id || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
+      const id = el.id || el.dataset.control || (el.dataset.poke && 'chip-'+el.dataset.poke) || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
       send({ event:type==='click'?'tap':type, input:e.pointerType || (type==='click' && e.detail ? 'pointer':'controls'),
         control:id + (el.parentElement?.children.length>1 && !el.id ? '#'+(1+[...el.parentElement.children].indexOf(el)) : '') });
     }, true);
@@ -336,6 +336,12 @@
     $('activityNote').hidden = false;
     observeControls(({event,...fields})=>activity(event,fields));
     activity('view');
+    // A swipe is a touch handoff too. Programmatic page changes must stay silent.
+    let startX;
+    pager.addEventListener('touchstart',e=>{startX=e.touches[0]?.clientX;},{passive:true});
+    pager.addEventListener('touchend',e=>{
+      if (Math.abs(e.changedTouches[0]?.clientX-startX)>40) activity('change',{input:'swipe',control:'pager'});
+    },{passive:true});
   }
   let lastReportedPage = -1;
   let pageReportTimer = null;
@@ -532,6 +538,7 @@
       }
     }
 
+    if (appState==='MUTED') closeOverlay();
     if (inFollowUp || (scannerVisible() && (appState === 'LISTENING' || appState === 'THINKING'))) {
       closeOverlay();
       return;
@@ -638,7 +645,7 @@
     $('sheetFullText').classList.toggle('open');
   });
   $('followUpBtn').addEventListener('click', () => {
-    apiPost('/api/trigger');
+    startVoiceInput();
   });
 
   // ===== PAGE 1 GLANCE CARD & SECONDARY PAGES RENDERING =====
@@ -1911,6 +1918,7 @@
       };
 
       audio.onplaying = () => {
+        activity('playback',{status:'active',subject:bobbyMedia.title || bobbyMedia.query});
         bobbyMedia.loading = false;
         bobbyMedia.playing = true;
         renderMediaDock();
@@ -4108,8 +4116,15 @@
   tickClock();
 
   // ===== VOICE TRIGGER CONTROLS =====
-  $('talkCard').addEventListener('click', () => apiPost('/api/trigger'));
-  $('cornerBrand').addEventListener('click', () => apiPost('/api/trigger'));
+  function startVoiceInput() {
+    if (isMuted) {
+      speakerNote('Mic off · Enable the microphone in Settings');
+      return;
+    }
+    apiPost('/api/trigger');
+  }
+  $('talkCard').addEventListener('click', startVoiceInput);
+  $('cornerBrand').addEventListener('click', startVoiceInput);
 
   // ===== API BRIDGE (LIVE PI vs LAPTOP PREVIEW) =====
   async function apiPost(path, body = {}) {

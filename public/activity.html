@@ -18,6 +18,6 @@ article:nth-child(even){background:#111e26}summary{font-weight:600}#status{color
 <label>Pi SSH password<input required autocomplete="off" type="password" id="password"></label><button>View day</button></form>
 <p role="status" id="status"></p>
 <div id="report" hidden><section id="totals"></section>
-<small>Active time is an estimate. We count up to 30 seconds between interactions, plus five seconds for the last one. Leaving a card open or music playing adds no extra time.</small>
+<small>Active time is an estimate. We count gaps up to 30 seconds plus five seconds per burst, or voice time if longer. Voice time counts recognized turns through the reply, including processing and pauses, capped at 60 seconds each. Idle screens and background playback add no time.</small>
 <h2>Timeline</h2><div id="timeline"></div></div></main>
 <script src="/activity.js"></script></body></html>

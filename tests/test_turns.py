@@ -147,3 +147,32 @@ class TestTurns(unittest.TestCase):
         self.assertEqual(a.speak_elevenlabs.call_count,2)
         self.assertIn("Charizard", a.speak_elevenlabs.call_args.args[0])
         a.play_chime.assert_called_once()
+
+    def test_missing_duration_is_collected_before_creating_timer(self):
+        import json
+        import os
+        import tempfile
+        from bobby_engine import CardStore
+        a=assistant()
+        del a.ask_gemini
+        a.myles_profile=a.persona=""
+        a.gemini_model="fake"
+        a.age_filter="strict"
+        a.gemini_client=Mock()
+        a.gemini_client.models.generate_content.side_effect=[
+            Mock(text=json.dumps(dict(mode="answer",spoken="How long?",action={"type":"start_timer","minutes":5}))),
+            Mock(text=json.dumps(dict(mode="complete",spoken="Wrong guess",action={"type":"start_timer","seconds":2}))),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            a.card_store=CardStore(path=os.path.join(folder,"cards.json"))
+            a._handle_prompt("Set a timer")
+            self.assertTrue(a.turn.ready.wait(1))
+            self.assertEqual(a.card_store.snapshot()["timers"],[])
+            previous=a.turn
+            a.turn=Turn(True)
+            a.turn.depth=1
+            a.turn.origin="answer"
+            a._handle_prompt("Two seconds",previous)
+            self.assertEqual(a.card_store.snapshot()["timers"][0]["duration_sec"],5)
+            self.assertEqual(a.on_response.call_args.args[0]["spoken"],"Started 5 seconds.")
+            self.assertFalse(a.turn.ready.wait(.1))

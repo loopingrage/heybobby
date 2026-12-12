@@ -141,13 +141,16 @@ class BobbyAppRuntime:
             self.bus.publish("level", {"level": round(level, 3)})
 
     def _on_response(self, entry: dict):
-        self.log("reply", text=entry.get("spoken"), kind=entry.get("category"))
+        self.log("reply", text=entry.get("spoken"), kind=entry.get("category"), mode=entry.get("mode"))
         self.latest_response = entry
         self.history.insert(0, entry)
         self.history = self.history[:10]
         self.bus.publish("response", entry)
 
     def _on_cards(self, snapshot: dict):
+        if hasattr(self,"assistant"):
+            self.log("cards", status=", ".join(f"{key} {len(snapshot.get(key, []))}"
+                    for key in ("homework","reminders","alarms","timers")))
         self.bus.publish("cards", snapshot)
 
     def _hud_version(self) -> str:
@@ -854,6 +857,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             if not txt:
                 return self._send_json({"ok": False, "error": "Empty text"}, 400)
             quiet_ui = bool(body.get("quiet_ui", False))
+            RUNTIME.log("narration", text=txt)
             try:
                 completed = RUNTIME.assistant.speak_elevenlabs(txt, quiet_ui=quiet_ui)
                 if not quiet_ui:

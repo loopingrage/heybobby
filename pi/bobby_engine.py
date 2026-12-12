@@ -1188,7 +1188,7 @@ class BobbyAssistant:
                     return
                 cmd = self._match_ringing_quick_stop(transcript, ring_kind)
                 if cmd and self._ringing:
-                    self.record("ring_command", action=cmd)
+                    self.record("ring_command", action=cmd, text=transcript)
                     self._ringing = False
                     self._ring_kind = ""
                     print(f'[Bobby] Quick-Stop heard ("{transcript}") -> {cmd}', flush=True)
@@ -1502,9 +1502,12 @@ class BobbyAssistant:
             action = None
         if isinstance(action, dict) and action.get("type") == "app_command" and action.get("appId"):
             if action.get("command") not in (None, "open", "launch"):
-                if self.turn.depth and action.get("appId") != SCANNER_ID:
+                if self.turn.depth and (action.get("appId") != SCANNER_ID or
+                                        action.get("command") not in ("scan_card", "toggle_shiny", "choose_card")):
                     return None
                 return self._app_reply(action, user_text, self.turn)
+        if action and not isinstance(action, dict):
+            action = None
         if not action and last_custom_app_id:
             action = {"type": "open_app", "appId": last_custom_app_id}
 
@@ -1516,8 +1519,8 @@ class BobbyAssistant:
             mode = "answer" if spoken.endswith("?") else "explore" if category in ("POKEMON","TRIVIA","SCIENCE","MATH") else "complete"
         if action and isinstance(action, dict):
             kind = action.get("type")
-            if self.turn.depth and (self.turn.origin == "explore" or kind not in (
-                    "add_alarm","start_timer","add_homework","add_reminder","open_page","open_app")):
+            if self.turn.depth and kind not in ("open_page", "open_app") and (
+                    self.turn.origin == "explore" or kind not in ("add_alarm","start_timer","add_homework","add_reminder")):
                 spoken, action, mode = "Say Hey Bobby first to start a new task.", None, "complete"
                 summary_title, bullets = "New task", []
             elif kind not in ("open_page","open_app"):
@@ -1530,6 +1533,22 @@ class BobbyAssistant:
             if ui_cmd and not changed and kind in ("play_music","start_morning_routine","play_sleep_story"):
                 spoken = {"play_music":"Looking for that music.", "start_morning_routine":"Opening your morning routine.",
                           "play_sleep_story":"Opening your story."}[kind]
+            if changed and kind in ("add_alarm","start_timer","add_reminder","add_homework"):
+                key, field, label = {
+                    "add_alarm": ("alarms","time","Alarm set for"),
+                    "start_timer": ("timers","label","Started"),
+                    "add_reminder": ("reminders","text","Reminder saved for"),
+                    "add_homework": ("homework","title","Added homework")
+                }[kind]
+                previous_ids = {row["id"] for row in before[key]}
+                created = next((row for row in self.card_store.snapshot()[key] if row["id"] not in previous_ids), None)
+                if created:
+                    detail = created.get(field) or label
+                    if kind == "start_timer":
+                        detail = str(created["duration_sec"]) + " seconds"
+                    if kind == "add_reminder" and created.get("alert_time"):
+                        detail += " at " + created["alert_time"]
+                    spoken = f"{label} {detail}."
             if not changed and not ui_cmd:
                 spoken, summary_title, bullets = "I couldn't confirm a change.", "No changes", []
             if ui_cmd:
@@ -1671,7 +1690,7 @@ class BobbyAssistant:
                 and not self.speaker_muted and not self.qa_mode and self.running)
 
     def _deliver(self, entry, turn):
-        if not turn.voice or turn.cancel.is_set() or self.speaker_muted:
+        if not turn.voice or turn.cancel.is_set() or self.speaker_muted or self.muted:
             return
         self._tts_speaking = True
 
@@ -1727,6 +1746,7 @@ class BobbyAssistant:
     def _handle_prompt(self, user_text, previous=None):
         turn = self.turn
         if previous and cancelled(user_text):
+            # This dismisses only the conversation. Global Stop is wake-word gated.
             self.record("end", reason="dismissed")
             turn.cancel.set()
             return None
