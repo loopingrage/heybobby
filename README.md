@@ -1,6 +1,6 @@
-# 🤖 Project BOBBY — Raspberry Pi 4 AI Voice Assistant, BOBBY-DEX OS & Mini App Studio
+# 🤖 Project BOBBY — Raspberry Pi 4 AI Voice Assistant, BOBBY-DEX OS, Mini App Studio & Autonomous HIL QA Lab
 
-**Project BOBBY** is a father-son (**Papa + Myles**) weekend engineering adventure that turns a **Raspberry Pi 4 + 7-inch touchscreen** into a custom Pokémon/Rotom-Dex–inspired AI voice assistant—complete with a **15-slide interactive Mission Control deck**, **one-click SSH/SFTP Pi deployment**, **ElevenLabs karaoke narration**, a **live Gemini Mini App Studio**, and a **two-way Mini-MCP tool protocol** so Bobby can both inspect what's on screen and query or control custom apps by voice.
+**Project BOBBY** is a father-son (**Papa + Myles**) engineering adventure that turns a **Raspberry Pi 4 + 7-inch touchscreen** into a custom Pokémon/Rotom-Dex–inspired AI voice assistant—complete with a **16-slide interactive Mission Control deck**, **one-click SSH/SFTP Pi deployment**, **custom `"Hey Bobby"` neural wake word ([`hey_bobby.onnx`](hey_bobby.onnx))**, **Apple HomePod–inspired pulsing edge halo**, **YouTube Music + Global Age Guard**, **Start My Day & Sleep Stories**, a **live Gemini Mini App Studio with kid-safe internet access**, a **two-way Mini-MCP tool protocol**, and an **Autonomous Hardware-in-the-Loop (HIL) QA Lab** that tests real voice + touchscreen flows silently on the Pi via PipeWire virtual audio loopback and Wayland screen recording.
 
 ![BOBBY-DEX OS 7-Inch Touchscreen Home View](docs/screenshots/bobby-dex-home.png)
 
@@ -8,13 +8,22 @@
 
 ## ✨ Highlights & Screenshots
 
-### 1. BOBBY-DEX Mini App Studio, Hands-Free Voice Simulator & Mini-MCP Tools (Slide 15)
-Build new standalone cards or attach custom upgrades directly onto built-in cards (like the Home Clock!) just by chatting with Gemini—complete with a **draggable, resizable, collapsible right side panel**, **full-screen BOBBY-DEX mode (`⛶` / `Esc`)**, **true-to-life hands-free `"Hey Bobby"` voice simulation** (real laptop mic → Wit.ai STT → 2-hop Gemini Mini-MCP → ElevenLabs TTS), a **live AI Pipeline Latency X-Ray meter**, full-height syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, **persistent Long-Term Memory** with **one-click Factory Reset**, **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
+### 1. BOBBY-DEX Mini App Studio, Kid-Safe Internet Bridge & Mini-MCP Tools (Slide 15)
+Build new standalone cards or attach custom upgrades directly onto built-in cards just by chatting with Gemini in plain English—complete with **kid-safe live internet & image search (`api.searchImages` + `api.fetchJson`)**, a **draggable, resizable, collapsible right side panel**, **full-screen BOBBY-DEX mode (`⛶` / `Esc`)**, **true-to-life hands-free `"Hey Bobby"` voice simulation**, a **live AI Pipeline Latency X-Ray meter**, full-height syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, **persistent Long-Term Memory** with **one-click Factory Reset**, **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
+
+- **Included Custom Mini-App — *Rotom Card Scanner* ([`pi/hud/custom_apps.json`](pi/hud/custom_apps.json))**: Zero-scroll 7" widescreen holographic Pokémon scanner supporting **all 1,025+ Pokémon** with live official high-res PokéAPI artwork, `✨ Shiny` artwork toggle, dynamic 18-type theming, animated `ATK / DEF / SPD` stat bars, and full voice control (*"Hey Bobby, open Rotom Card Scanner"*, *"Scan Mewtwo"*, *"Toggle shiny"*).
 
 ![BOBBY-DEX Custom Card & Mini App Studio](docs/screenshots/slide-15-mini-app-studio.png)
 
-### 2. 90-Minute Interactive Build Deck, Narrated Opening Story & Launch Certificate (Slides 0–14)
-Every slide fits comfortably on a laptop screen with zero vertical scrolling, optional ElevenLabs word-by-word karaoke narration (with **1-click Pre-Warm All Narrations** in `★ Papa Prep`), keyboard stepping (`←`/`→` card-by-card, `Space` replay, `Esc` stop), URL address-bar route persistence, **1-click Pi Auto-Start on Boot**, and a confetti-popping **Official Poké-Tech Hardware Certificate** when Bobby launches on the Pi!
+### 2. Autonomous Hardware-in-the-Loop (HIL) QA Lab & Self-Healing Loop (Slide 16 — `🧪 QA Lab`)
+Drive end-to-end automated voice + touchscreen tests directly against the real Raspberry Pi 4 from Mission Control:
+- **Silent PipeWire Virtual Audio Loopback**: Dynamically loads `bobby_test_mic` and `bobby_test_speaker` PipeWire null-sinks on the Pi (`BOBBY_QA_MODE=1`), injects synthesized voice commands (`macOS say` or `ElevenLabs`) into the virtual mic, and records Bobby's exact output audio (wake chimes, ElevenLabs TTS, YouTube Music, alarms) with **0% sound out of the physical HDMI speakers**—automatically restoring HDMI speakers and the USB microphone in `finally`.
+- **Wayland Screen Video + Checkpoints**: Records full Wayland MP4 video (`wf-recorder` muxed with virtual speaker WAV via `ffmpeg`) + `grim` PNG checkpoints at key steps, without ever killing the running Chromium kiosk browser (uses live `pactl move-sink-input` + SSE `hudVersion` hot-reload).
+- **Multimodal Gemini Judge + Ground-Truth Audio Stats**: Measures programmatic WAV RMS/peak/duration stats (`analyzeWav16kStats`) alongside compressed 32kbps MP3 audio, PNG screenshots, `/api/state`, and `bobby.log` tail, graded by `gemini-3-flash-preview` (`MEDIA_RESOLUTION_LOW`, `thinkingLevel: "LOW"`, strict `responseSchema`).
+- **Optional Git-Isolated Auto-Heal Mode**: Creates an isolated `qa-autofix/<runId>` branch, generates minimal surgical patches for allowlisted files, enforces mandatory `node --check` / `python3 -m py_compile` syntax gates (with atomic rollback on failure), hot-deploys to the Pi, and re-verifies automatically.
+
+### 3. 90-Minute Interactive Build Deck, Narrated Opening Story & Launch Certificate (Slides 0–14)
+Every slide fits comfortably on a laptop screen with zero vertical scrolling, optional ElevenLabs word-by-word karaoke narration (with **1-click Pre-Warm All Narrations** in `★ Papa Prep`), keyboard stepping (`←`/`→` card-by-card, `Space` replay, `Esc` stop), URL address-bar route persistence, **local `.env` vault auto-persistence**, **1-click Pi Auto-Start on Boot**, and a confetti-popping **Official Poké-Tech Hardware Certificate** when Bobby launches on the Pi!
 
 | Opening Animated Story (Slide 1) | Interactive Raspberry Pi 4 Hardware Map (Slide 3) |
 | :---: | :---: |
@@ -29,37 +38,31 @@ Every slide fits comfortably on a laptop screen with zero vertical scrolling, op
 ## 🚀 Feature List
 
 ### Laptop Mission Control (`http://localhost:4321`)
-- **15-Slide Interactive Presentation + Pre-Flight Papa Prep (`Slide 0`)**: Teaches hardware wiring, wake-word neural networks, speech-to-text, LLM reasoning, `.env` security, voice synthesis, and app building.
-- **ElevenLabs Slide Narrator with Karaoke Word Highlighting + 1-Click Pre-Warm**: Requests `/with-timestamps` audio from ElevenLabs, caches results locally in `.tts-cache/`, highlights each word live as spoken, and includes a **1-click `⚡ Pre-Warm All Narrations`** button in `★ Papa Prep` so every slide plays instantaneously with zero delay.
-- **One-Click SSH/SFTP Pi Deployer + Auto-Start on Boot**: Streams live `apt`, `venv`, `pip`, file sync, hardware audio tests, Chromium `--kiosk` launch, and **`🔌 Auto-Start on Boot`** (`~/bobby/start_bobby.sh` + `~/.config/autostart/bobby-dex.desktop`) so Bobby boots automatically whenever plugged in.
-- **Official Builder Certificate Celebration (Slide 12)**: Pops an animated Pokédex-style **Myles & Papa Poké-Tech Hardware Certificate** with victory fanfare and falling canvas confetti when Bobby goes live on the Pi.
-- **Live Server & Pi Logs Drawer (`⌘ Logs`)**: Streams both SSH output and Mission Control Node.js server logs/errors live via SSE while writing timestamped logs to `logs/mission-control.log`.
-- **URL State Persistence**: Current slide and Slide 15 BOBBY-DEX tab stay synced in the address bar (`/?slide=15-mini-app-studio&tab=home`), surviving browser reloads and Back/Forward navigation.
-- **Personal System Prompt Builder (Slide 14)**: Lets Myles customize his likes, dislikes, favorite joke styles, and rules—automatically attached to Bobby's brain on the Pi and in the Mini App Studio.
-- **BOBBY-DEX Mini App Studio & True-to-Life Simulator (Slide 15)**:
-  - **Hands-Free `"Hey Bobby"` Voice Simulator**: Toggle **`👂 Hey Bobby: ON`** (or tap **`Ask Bobby`** inside the preview) to run the real end-to-end voice pipeline on your laptop—live mic capture with 20-bar equalizer → 16 kHz WAV → real Wit.ai STT → real 2-hop Gemini Mini-MCP → real ElevenLabs voice output!
-  - **Live AI Pipeline Latency X-Ray Meter**: Displays real millisecond timings for every turn (`🗣️ Wit.ai → 🧠 Gemini → 🔌 Tool → 🔊 ElevenLabs • ⚡ Total`) right underneath the preview.
-  - **1-to-1 Persistent Simulator Memory & Factory Reset**: Simulated Homework, Reminders, Alarms, Timers, **Long-Term Memories** (`remember_fact` / `forget_fact`), and recent voice turns persist across refreshes in `localStorage`, with a 1-click **`🧹 Factory Reset Simulator`** button in both BOBBY-DEX Settings (`☰`) and `🔌 Tools` (keeps API keys, Myles's Profile, and custom app code safe).
-  - **Resizable Full-Height Sidebar & Full-Screen Mode**: Drag the vertical resize handle to size the right panel (saved in `localStorage` and preserved identically across Chat, Code, and `🔌 Tools`), collapse via **`»`**, or click **`⛶`** to run BOBBY-DEX in full-browser fullscreen mode (`Esc` to exit).
-  - **Clean Chat Streaming & Persistent Local Sessions**: Sessions persist in `studio-data/sessions.json`; raw JSON code stays hidden behind an animated building status pill while Gemini writes code, then auto-switches BOBBY-DEX to the target page and pulses every created/modified card.
-  - **Full-Height Code & `🔌 Tools` Mini-MCP Configurator**: Click any card (`</> Code`) or chip for pretty-formatted, syntax-highlighted `HTML` / `CSS` / `JS` / `JSON`, or open **`🔌 Tools`** to inspect live reported card context (`api.reportState`), browse **`🧠 Bobby's Memory`**, toggle/edit/add/delete `QUERY` and `ACTION` tool bindings, run tools live, and trace *"Hey Bobby..."* queries.
-  - **Conditional `⬆️ Push to Git`**: Appears only when `pi/hud/custom_apps.json` has uncommitted changes or unpushed commits, and safely stages/commits only custom app changes.
+- **16-Slide Interactive Presentation + Pre-Flight Papa Prep (`Slide 0`)**: Teaches hardware wiring, wake-word neural networks, speech-to-text, LLM reasoning, `.env` security, voice synthesis, custom app building (`Slide 15`), and autonomous HIL QA (`Slide 16`).
+- **Local Gitignored `.env` Vault (`/api/local-vault`)**: Loopback-only (`127.0.0.1` / `::1`), `0600`-permissioned local `.env` sync + server-side key fallback so API keys survive browser refreshes, profile changes, and simulator resets without ever exposing raw secrets outside localhost.
+- **Hot-Reload Dev Server (`npm run dev`)**: Uses Node 22/24 native `node --watch server.js` so backend edits to `server.js` or `qa-engine.js` reload in ~150ms without restarting or interrupting active UI state.
+- **One-Click SSH/SFTP Pi Deployer + Zero-Dep Hardware Diagnostics**: Non-interactive `sudo -S` wrapper, IPv4 `.local` mDNS caching, zero-dependency ALSA/stdlib speaker & USB mic diagnostics (`pi/test_helpers.py`), PipeWire HDMI default-sink guard (prevents USB mics with 3.5mm jacks like the Movo GM-7 from hijacking speaker output), and **`🔌 Auto-Start on Boot`**.
+- **Personal System Prompt & Global Age Guard Builder (Slide 14)**: Configures Myles's birthday, computed age, strict/moderate/off **Global Content Age Guard**, likes, dislikes, and humor style—enforced across chat, YouTube Music search/playback, and Mini-App image search.
+- **BOBBY-DEX Mini App Studio (Slide 15)** & **Autonomous HIL QA Lab (Slide 16)**.
 
 ### BOBBY-DEX OS on Raspberry Pi 4 (`http://<pi-ip>:8080`)
-- **Calm, Glanceable 7-Inch (1024×600) Touchscreen UX** (inspired by Apple StandBy, Nest Hub, and Rotom-Dex—see [`docs/smart-display-ux-research.md`](docs/smart-display-ux-research.md)):
-  - **Page 1 — Home**: Oversized digital clock, ambient alarm/timer live pills, glanceable latest Pokédex summary or top quest, and compact tap-to-talk visor.
-  - **Page 2 — Quests**: Homework Due & Reminders lists with Pokéball checkboxes.
-  - **Page 3 — Alarms & Timers**: Quick-tap timers (`+1m` to `+30m`), live countdowns, and alarm switches.
-  - **Page 4 — ★ My Apps**: Custom standalone mini-apps built in the Studio.
-- **Built-In Card Mod Slots**: Studio mods targeting `"home-clock"`, `"home-glance"`, `"quests"`, or `"alarms"` mount cleanly inside existing built-in cards without overwriting core code.
-- **Full-Focus Voice & Pokédex Summary Overlay**: Animated Rotom eyes, live 20-bar audio equalizer, scannable bulleted summary cards, and pin/dismiss controls.
-- **Slide-Over Settings Drawer**: Mute toggle, red-light Night Mode, 4 Pokémon-type accent themes, memory reset, and kiosk exit.
+- **6-Page Swipeable 7-Inch (1024×600) Touchscreen UX** (see [`docs/smart-display-ux-research.md`](docs/smart-display-ux-research.md)):
+  - **Page 0 — Home**: Oversized digital clock, `STANDBY • HEY BOBBY` status pill, ambient alarm/timer/snooze pills, quick-launch `☀️ Start My Day` & `🌙 Sleep` buttons, glanceable latest DEX summary or top quest, and tap-to-talk visor.
+  - **Page 1 — Quests**: Homework Due & Reminders lists with Pokéball checkboxes, custom alert times, and 8 synthesized alert sounds.
+  - **Page 2 — Alarms & Timers**: Quick-tap timers (`+1m` to `+30m`) + voice second/minute timers, live countdowns, smart snooze modes (`Standard`, `Escalate`, `Math Challenge`, `No Snooze`), and optional *"Auto-launch Start My Day"* on alarm dismiss.
+  - **Page 3 — ☀️ Start My Day**: Customizable multi-step morning sequence (`Bed Roll` timer, `Tell Jokes`, `Play Music`, `Kid-Friendly News` from NASA/NPR/BBC RSS + Gemini radio host, `Custom Message`) with strict `runId`/`stepId` screen↔voice sync, voice `"Next step"` / `"Skip step"`, and instant ~40ms speech cutoff on Stop.
+  - **Page 4 — 🌙 Sleep Stories**: Starlit bedtime story player with slow-cadence narration, ambient soundscapes, dim mode, and AI custom dream-story generator.
+  - **Page 5 — ★ My Apps**: Standalone custom mini-apps built in the Studio (automatically focused without modal obstruction via `isNavUiAction` when opened or controlled by voice!).
+- **Apple HomePod × Apple Intelligence Pulsing Edge Halo (`#bobbyHalo`, `z-index: 95`)**: Full-screen ambient glowing border + `LISTENING… SPEAK NOW` / `THINKING…` top pill visible above every overlay and mini-app whenever Bobby is listening, thinking, or speaking.
+- **Persistent Dynamic Island Media Dock (`#mediaDock`, `z-index: 48`)**: Floating animated-EQ pill with Track Title + Pause / Next / Stop controls for YouTube Music (`yt-dlp` clean audio stream proxy) and commercial-free SomaFM radio, floating cleanly above the DEX response overlay (`z-index: 40`).
+- **Universal Bare `"STOP"` / `"SNOOZE"` Quick-Stop for Ringing Alarms & Timers**: When an alarm or timer is actively ringing, Bobby's mic loop detects voice bursts and accepts bare `"Stop"` (or `"Snooze"` for alarms) **without** requiring `"Hey Bobby"`—intentionally inactive during music/media playback so background lyrics or conversation never stop music accidentally.
+- **Automatic SSE `hudVersion` Browser Hot-Reload**: `bobby_server.py` computes an mtime/size fingerprint across `index.html`, `hud.css`, `hud.js`, and `custom_apps.json`; on SSE reconnect (`500ms`), Chromium automatically reloads in place whenever HUD assets or custom apps change.
 
 ### Voice AI Pipeline & Mini-MCP Engine (`pi/`)
-- **Offline Wake Word**: `openWakeWord` (`onnxruntime`) running locally on Pi 4 (`hey_bobby.onnx` custom model upload or built-in starter wake word).
-- **Speech-to-Text**: Wit.ai (`16 kHz` WAV capture with automatic ALSA sample-rate fallback/resampling).
-- **LLM Brain**: Google Gemini (`gemini-3.5-flash-lite` default via `google-genai`) returning structured JSON for spoken replies, Pokédex summaries, built-in actions, and Mini-MCP tool calls.
-- **Voice Output**: ElevenLabs `eleven_flash_v2_5` streaming PCM `24 kHz` audio directly to Pi speakers.
+- **Offline Custom Wake Word**: `openWakeWord` (`onnxruntime`, compatible with `0.4.0+` `wakeword_model_paths` & `wakeword_models`) running [`hey_bobby.onnx`](hey_bobby.onnx) locally (`~/bobby/models/hey_bobby.onnx`), with `_reset_wakeword()` 25-zero-chunk feature-buffer flushing + 1.0s cooldown to prevent ghost re-triggers, and guaranteed wake chime playback during active speech (`stop_speaking()` + 90ms ALSA release before `play_chime()`).
+- **Barge-In Non-Blocking TTS**: ElevenLabs `eleven_flash_v2_5` (`24 kHz` PCM) streams on a background thread with `_tts_speaking` state tracking and ~40ms `cancel_event` interruption so saying `"Hey Bobby"` mid-sentence immediately cuts speech and plays the wake chime.
+- **Speech-to-Text**: Wit.ai (`16 kHz` WAV capture with 2-frame speech debounce and automatic ALSA sample-rate fallback/resampling).
+- **LLM Brain**: Google Gemini (`gemini-3.5-flash-lite` default on Pi for sub-second voice responses) with 2-hop Mini-MCP tool execution, phonetic transcript tolerance, and instant local command matching (`stop`, `pause`, `resume`, `next step`, `next song`, `snooze`).
 
 ---
 
@@ -68,130 +71,98 @@ Every slide fits comfortably on a laptop screen with zero vertical scrolling, op
 ```mermaid
 flowchart LR
   subgraph Laptop["Laptop — Mission Control (Node.js :4321)"]
-    Deck["15-Slide Interactive Deck<br/>(public/index.html, app.js)"]
-    Studio["Mini App Studio &<br/>Mini-MCP Configurator"]
+    Deck["16-Slide Deck + Studio + QA Lab<br/>(public/index.html, app.js)"]
     MCServer["Express Server<br/>(server.js)"]
-    Logs["Disk Logs<br/>(logs/mission-control.log)"]
+    QAEngine["Autonomous HIL QA Engine<br/>(qa-engine.js)"]
+    Vault["Local .env Vault + Logs<br/>(.env, qa-data/, logs/)"]
     Deck --> MCServer
-    Studio --> MCServer
-    MCServer --> Logs
+    MCServer <--> QAEngine
+    MCServer --> Vault
   end
 
-  subgraph Pi["Raspberry Pi 4 — BOBBY-DEX OS"]
-    Mic["USB Mic (16kHz)"] --> OWW["openWakeWord<br/>(Local ONNX)"]
+  subgraph Pi["Raspberry Pi 4 — BOBBY-DEX OS (PipeWire + Wayland)"]
+    Mic["Movo GM-7 USB Mic<br/>(or bobby_test_mic in QA)"] --> OWW["openWakeWord<br/>(hey_bobby.onnx)"]
     OWW --> Engine["Python Voice Engine<br/>(pi/bobby_engine.py)"]
     Broker["AppToolBroker<br/>(Mini-MCP State + Queries)"] <--> Engine
     Store["CardStore<br/>(data/cards.json)"] <--> Engine
-    PyHTTP["HUD Server (:8080)<br/>(pi/bobby_server.py)"] <--> Engine
+    PyHTTP["QuietThreadingHTTPServer (:8080)<br/>(pi/bobby_server.py)"] <--> Engine
     PyHTTP <--> Broker
-    PyHTTP -- "SSE /events" --> Kiosk["Chromium Kiosk<br/>(pi/hud/index.html + custom_apps.json)"]
-    Kiosk -- "POST /api/apps/state<br/>POST /api/apps/tool-result" --> PyHTTP
-    Engine --> Spk["7\" IPS Speakers (HDMI)"]
+    PyHTTP -- "SSE /events (hudVersion)" --> Kiosk["Chromium Kiosk<br/>(pi/hud/* + custom_apps.json)"]
+    Kiosk -- "POST /api/apps/*<br/>GET /api/apps/image-search & proxy" --> PyHTTP
+    Engine --> Spk["7\" IPS HDMI Speakers<br/>(or bobby_test_speaker in QA)"]
   end
 
-  subgraph Cloud["Cloud AI APIs"]
+  subgraph Cloud["Cloud APIs & Safe Web Sources"]
     Wit["Wit.ai STT"]
-    Gem["Google Gemini<br/>(gemini-3.5-flash-lite)"]
+    GemLite["Gemini 3.5 Flash-Lite<br/>(Pi Voice & Generator)"]
+    GemJudge["Gemini 3 Flash Preview<br/>(Multimodal QA Judge)"]
     EL["ElevenLabs TTS"]
+    SafeWeb["PokéAPI / Openverse /<br/>Wikimedia / YouTube (yt-dlp)"]
   end
 
-  MCServer -- "SSH / SFTP Deploy &<br/>custom_apps.json Sync" --> Pi
-  MCServer <--> Gem
-  MCServer <--> EL
+  MCServer -- "SSH / SFTP Deploy & Hot-Reload" --> Pi
+  QAEngine -- "pw-play / pw-record / wf-recorder / grim" --> Pi
+  QAEngine <--> GemJudge
+  MCServer <--> SafeWeb
+  PyHTTP <--> SafeWeb
   Engine <--> Wit
-  Engine <--> Gem
+  Engine <--> GemLite
   Engine <--> EL
-```
-
-### Two-Way Mini-MCP Tool Loop (How Bobby Queries Hidden App Data)
-
-```mermaid
-sequenceDiagram
-  participant M as Myles (Voice)
-  participant E as bobby_engine.py (Pi)
-  participant G as Google Gemini
-  participant H as BOBBY-DEX HUD / Custom App
-
-  H->>E: POST /api/apps/state (live card snapshot via api.reportState)
-  M->>E: "Hey Bobby, how many toots have played today?"
-  E->>G: Prompt + Live Card States + Mini-MCP Tools Manifest
-  G-->>E: {"tool_call": {"appId": "app-415ce0dc", "tool": "get_toot_status"}}
-  E->>H: SSE app_tool_call (requestId + tool + params)
-  H->>H: Runs api.onToolCall("get_toot_status", {})
-  H->>E: POST /api/apps/tool-result ({"enabled": true, "tootsPlayed": 7})
-  E->>G: Mini-MCP Tool Result JSON
-  G-->>E: {"spoken": "You've fired off 7 toots today!", "summary_title": "Toot Report"}
-  E->>M: Speaks answer via ElevenLabs + displays Pokédex summary card
 ```
 
 ---
 
-## 🔌 BOBBY-DEX Mini-MCP Developer Reference
+## 🔌 BOBBY-DEX Mini-MCP & Kid-Safe Internet Reference
 
-Every custom app or built-in card mod stored in [`pi/hud/custom_apps.json`](pi/hud/custom_apps.json) supports:
-
-| Field | Description |
-| :--- | :--- |
-| `id` | Unique identifier (e.g. `app-415ce0dc`). |
-| `target` | Where it mounts: `"home-clock"` (Page 1 Clock), `"home-glance"` (Page 1), `"quests"` (Page 2), `"alarms"` (Page 3), or `"custom"` (Page 4 standalone card). |
-| `title`, `icon`, `accent` | Card title, emoji icon, and neon hex accent color. |
-| `tools` | Array of `{ name, kind: "query" \| "action", description, params, enabled }` bindings exposed to Gemini. |
-| `html`, `css`, `js` | Self-contained markup, scoped styles, and vanilla JavaScript. |
-
-### Runtime `api` Provided to Every Custom App & Mod
+Every custom app or built-in card mod stored in [`pi/hud/custom_apps.json`](pi/hud/custom_apps.json) receives `root` and `api` automatically in scope:
 
 - `root` — The app's DOM container element (`root.querySelector(...)`).
 - `api.save(key, value)` / `api.load(key, fallback)` — Namespaced `localStorage` persistence with automatic JSON serialization.
 - `api.reportState(stateObj)` — Publishes live card context so Bobby always knows what's currently displayed on the card.
-- `api.onToolCall(async (tool, params) => result)` — Handles both `[QUERY]` tools (return any JSON object back to Bobby!) and `[ACTION]` tools (update UI/trigger sound effects).
-- `api.onClockTick(({ hours, minutes, seconds, minuteChanged, hourChanged, now }) => ...)` — Syncs built-in clock mods directly to BOBBY-DEX's real clock.
-- `api.onCleanup(fn)` — Optional teardown hook called before reloading/removing a mod.
+- `api.onToolCall(async (tool, params) => result)` — Handles both `[QUERY]` tools (return JSON data to Bobby) and `[ACTION]` tools (update UI / trigger actions).
+- `await api.searchImages(query, limit = 4)` — **Built-in Kid-Safe Image Search** (`GET /api/apps/image-search`): Age-Guard filtered, CORS-free, zero API keys. Automatically returns official + shiny high-res artwork, stats, types, and moves from **PokéAPI** for Pokémon queries, and SafeSearch-enforced **Openverse (`mature=false`)** / **Wikimedia Commons** images for general topics.
+- `await api.fetchJson(url)` — **Built-in Safe JSON Fetcher** (`GET /api/apps/proxy`): Tries direct HTTPS fetch first and automatically falls back to Bobby's SSRF-guarded, Age-Guard–filtered proxy so CORS never blocks kid-safe public APIs (PokéAPI, Open-Meteo, NASA, Wikipedia, etc.).
+- `api.onClockTick(({ hours, minutes, seconds, minuteChanged, hourChanged, now }) => ...)` — Syncs built-in clock mods (`target: "home-clock"`) to BOBBY-DEX's real clock.
+- `api.onCleanup(fn)` — Optional teardown hook before reloading/removing a mod.
 
 ### Built-In Voice Actions & Query Tools
-- **Queries (`builtin-*`)**: `query_homework`, `query_reminders`, `query_timers`, `query_alarms`, `get_current_time`, `query_memories`.
-- **Actions**: `add_homework`, `complete_homework`, `add_reminder`, `complete_reminder`, `remember_fact`, `forget_fact`, `add_alarm`, `toggle_alarm`, `delete_alarm`, `start_timer`, `stop_timer` (also silences ringing alerts), `dismiss_ring`, `open_page` (`0–3`), and `app_command`.
+- **Queries (`builtin-*`)**: `query_homework`, `query_reminders`, `query_timers`, `query_alarms`, `get_current_time`, `query_memories`, `query_morning_routine`, `query_sleep_stories`, `query_media_player`.
+- **Actions**: `play_music`, `pause_music`, `resume_music`, `stop_music`, `stop_everything`, `next_track`, `add_homework`, `complete_homework`, `add_reminder`, `complete_reminder`, `remember_fact`, `forget_fact`, `add_alarm`, `update_alarm`, `toggle_alarm`, `delete_alarm`, `snooze_alarm`, `start_morning_routine`, `stop_morning_routine`, `skip_morning_step`, `set_morning_routine`, `play_sleep_story`, `stop_sleep_story`, `start_timer` (`minutes` or `seconds`), `stop_timer`, `dismiss_ring`, `open_page` (`0–5`), `open_app`, and `app_command`.
 
 ---
 
 ## 🛠️ Hardware Setup
 
-- **Computer**: Raspberry Pi 4 Model B (Raspberry Pi OS 64-bit Desktop)
-- **Display & Audio Out**: 7-inch IPS Touchscreen (1024×600) via Micro-HDMI 0 (video + stereo speakers) + 5V/GND power bridge (or dedicated 5V+Touch USB)
-- **Microphone**: Plug-and-play USB microphone (auto-detected & resampled to 16 kHz)
+- **Computer**: Raspberry Pi 4 Model B (Debian 13 Trixie / Raspberry Pi OS 64-bit Desktop, Wayland `labwc` + PipeWire 1.4 + WirePlumber)
+- **Display & Audio Out**: 7-inch IPS Touchscreen (1024×600) via Micro-HDMI 0 (video + built-in stereo HDMI speakers)
+- **Microphone**: Movo GM-7 (or any plug-and-play USB microphone; resampled automatically from native 48 kHz → 16 kHz)
 - **Power**: 5V 3A USB-C power supply
-- **Network**: Wi-Fi on the same LAN as your laptop for SSH/SFTP deployment and cloud AI APIs
 
 ---
 
 ## ⚡ Quick Start
 
 ### 1. Run Mission Control on Your Laptop
-Requires **Node.js 18+**.
+Requires **Node.js 20+** (`npm run dev` uses native `--watch` for zero-restart hot reload).
 
 ```bash
 npm install
-npm start
+npm run dev     # or: npm start
 ```
 
-- Open **http://localhost:4321** for the 15-slide interactive build deck & Mini App Studio.
-- Open **http://localhost:4321/hud/** to preview the 7-inch **BOBBY-DEX OS** touchscreen UI directly in your browser (includes a floating **`⚡ Preview Sim`** demo button).
+- Open **http://localhost:4321** for the 16-slide interactive deck, Mini App Studio (`Slide 15`), and Autonomous HIL QA Lab (`Slide 16`).
+- Open **http://localhost:4321/hud/** to preview the 7-inch **BOBBY-DEX OS** UI directly in a browser tab.
 
-### 2. Add Your API Keys (Slide 8 — Cloud Keys Vault)
-Enter your keys inside Slide 8 in your browser (stored locally in `localStorage` and deployed privately to `~/bobby/.env` on your Pi):
-- **Google Gemini API Key** (`gemini-3.5-flash-lite` recommended)
-- **Wit.ai Server Access Token**
-- **ElevenLabs API Key** (powers both Bobby's voice and the slide deck narrator)
+### 2. Configure API Keys (`.env` or Slide 8 — Cloud Keys Vault)
+Keys entered in Slide 8 automatically persist to a local `0600`-permissioned `.env` file (gitignored) and deploy privately to `~/bobby/.env` on the Pi:
+- `GEMINI_API_KEY` — Google Gemini API key
+- `WIT_AI_TOKEN` — Wit.ai Server Access Token
+- `ELEVENLABS_API_KEY` — ElevenLabs API key (powers Bobby's voice + slide narrator)
 
-### 3. Deploy to Your Raspberry Pi 4
-1. Click **Pi Offline** in the top-right bar of Mission Control and enter your Pi's hostname/IP (`bobby.local` or LAN IP), username (`pi`), and SSH password or key.
-2. Follow Slides 5–12 (Install Audio Drivers → Build Python `venv` → Upload Custom Wake Word → Sync Code & Launch **BOBBY-DEX OS** in fullscreen Chromium kiosk!).
-
-### Keyboard Shortcuts (Mission Control)
-| Key | Action |
-| :--- | :--- |
-| `→` / `←` | Step to next / previous card (and narrate it) or slide |
-| `Space` | Replay narration from the beginning of the selected card |
-| `Esc` | Exit Full-Screen BOBBY-DEX / close Builder Certificate / stop narration or voice capture / close SSH popover |
+### 3. Deploy & Verify on Your Raspberry Pi 4
+1. Click **Pi Offline** in the top-right bar of Mission Control and enter your Pi's hostname (`bobby.local` or LAN IP), username (`bobby`), and SSH password or key.
+2. Follow Slides 5–12 to install audio drivers & `yt-dlp`, build `~/bobby/venv`, upload [`hey_bobby.onnx`](hey_bobby.onnx) to `~/bobby/models/hey_bobby.onnx`, and launch **BOBBY-DEX OS**!
+3. Open **Slide 16 (`🧪 QA Lab`)** anytime to run silent Hardware-in-the-Loop audio + screen verification suites against the live Pi.
 
 ---
 
@@ -199,24 +170,28 @@ Enter your keys inside Slide 8 in your browser (stored locally in `localStorage`
 
 ```text
 heybobby/
-├── server.js                     # Mission Control Express server, SSH/SFTP deployer, ElevenLabs cache,
-│                                 # Gemini Studio streaming backend, Mini-MCP simulator & Git push API
-├── public/                       # Laptop Mission Control web app (15 slides + Slide 0 Papa Prep)
-│   ├── index.html                # Slide deck & Slide 15 Mini App Studio markup
-│   ├── styles.css                # Fit-to-viewport keynote deck, syntax highlighting & MCP panel styles
-│   ├── app.js                    # Deck navigation, URL routing, karaoke narrator, Studio IDE & MCP UI
+├── server.js                     # Mission Control Express server, SSH/SFTP deployer, .env vault,
+│                                 # kid-safe image/API proxy, Studio backend & QA Lab SSE routes
+├── qa-engine.js                  # Autonomous HIL QA runner (PipeWire virtual audio, wf-recorder/grim,
+│                                 # Gemini 3 multimodal judge & Git-isolated Auto-Heal patcher)
+├── hey_bobby.onnx                # Custom trained "Hey Bobby" openWakeWord neural model (deployed to Pi)
+├── AGENTS.md                     # Operational guide, hardware quirks & architecture rules for AI agents
+├── public/                       # Laptop Mission Control web app (Slides 0–16)
+│   ├── index.html                # Slide deck, Slide 15 Mini App Studio & Slide 16 QA Lab markup
+│   ├── styles.css                # Fit-to-viewport keynote deck, Studio IDE & QA Lab styles
+│   ├── app.js                    # Deck navigation, local vault sync, Studio IDE & QA Lab live SSE UI
 │   └── assets/                   # Bedroom intro illustration, Pi wiring photo & Pokémon art companions
 ├── pi/                           # Deployed to ~/bobby/ on the Raspberry Pi 4
-│   ├── bobby_engine.py           # openWakeWord + Wit.ai + Gemini 2-hop Mini-MCP + ElevenLabs + CardStore
-│   ├── bobby_server.py           # Local HTTP + SSE (:8080) server & Mini-MCP state/tool-result endpoints
-│   ├── test_helpers.py           # On-Pi speaker, mic, Wit.ai, Gemini & ElevenLabs diagnostic helpers
+│   ├── bobby_engine.py           # openWakeWord + PipeWire QA stream + Wit.ai + 2-hop Gemini + ElevenLabs
+│   ├── bobby_server.py           # QuietThreadingHTTPServer (:8080), SSE (hudVersion), music & kid-safe APIs
+│   ├── test_helpers.py           # Zero-dep ALSA speaker/mic tests + Wit.ai, Gemini & ElevenLabs checks
 │   └── hud/                      # BOBBY-DEX OS (1024x600 7" Touchscreen UI)
-│       ├── index.html            # 4-page swipeable layout + voice/summary overlays + settings drawer
-│       ├── hud.css               # Pokédex glassmorphism design system & native .dex-* primitives
-│       ├── hud.js                # Swipe pager, clock, SSE client, custom app loader & Mini-MCP bridge
-│       └── custom_apps.json      # Myles's custom cards & built-in card mods (tracked in git)
+│       ├── index.html            # 6-page swipeable layout, #bobbyHalo, #mediaDock & overlays
+│       ├── hud.css               # Pokédex glassmorphism, HomePod halo & Dynamic Island media dock styles
+│       ├── hud.js                # Swipe pager, Start My Day, Sleep Stories, Music, Mini-MCP & QA tap bridge
+│       └── custom_apps.json      # Myles's custom cards (Rotom Card Scanner v3) & built-in card mods
 └── docs/
-    ├── smart-display-ux-research.md  # Smart display UX research (Apple StandBy, Nest Hub, Echo Show)
+    ├── smart-display-ux-research.md  # Smart display UX research (Apple StandBy, HomePod, Nest Hub)
     └── screenshots/                  # README screenshots
 ```
 
@@ -224,9 +199,7 @@ heybobby/
 
 ## 🔒 Security & Privacy
 
-No secrets or personal local files are ever committed to this repository (enforced via [`.gitignore`](.gitignore)):
-- `.env` / `.env.*` — API keys live only in browser `localStorage` and `~/bobby/.env` on your Pi.
-- `.tts-cache/` — Cached ElevenLabs narration clips stay local.
-- `studio-data/` — Local Gemini chat session history stays private on your laptop.
-- `logs/` — Mission Control server logs (`logs/mission-control.log`) stay local.
-- The Studio's **`⬆️ Push to Git`** button explicitly stages **only** `pi/hud/custom_apps.json`.
+No secrets or runtime capture artifacts are ever committed to this repository (enforced via [`.gitignore`](.gitignore)):
+- `.env` / `.env.*` — API keys live only in `0600` local `.env`, browser `localStorage`, and `~/bobby/.env` on the Pi; `/api/local-vault` is strictly restricted to loopback (`127.0.0.1` / `::1`).
+- `qa-data/` — Local HIL QA run logs, synthesized speech cache, and recorded Pi MP4/WAV/PNG test artifacts stay private on disk.
+- `.tts-cache/`, `studio-data/`, `logs/`, `pi/hud/sleep-audio/*.mp3` — All local caches, chat sessions, and logs remain gitignored.
