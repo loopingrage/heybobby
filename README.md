@@ -6,10 +6,16 @@
 
 ---
 
+## Start at the lookout
+
+Tap the little house on the clock for an offline drawing challenge. **My moment** offers a silent break, one quest or an idea for something to do away from the screen. Try **Flip card** in Rotom to discover where its numbers come from.
+
+[Take the morning tour](docs/project-review/morning-tour.md) · [Try a builder challenge](docs/project-review/builder-challenges.md) · [Run the checks](docs/project-review/implementation.md)
+
 ## ✨ Highlights & Screenshots
 
 ### 1. BOBBY-DEX Mini App Studio, Kid-Safe Internet Bridge & Mini-MCP Tools (Slide 15)
-Build new standalone cards or attach custom upgrades directly onto built-in cards just by chatting with Gemini in plain English—complete with **kid-safe live internet & image search (`api.searchImages` + `api.fetchJson`)**, a **draggable, resizable, collapsible right side panel**, **full-screen BOBBY-DEX mode (`⛶` / `Esc`)**, **true-to-life hands-free `"Hey Bobby"` voice simulation**, a **live AI Pipeline Latency X-Ray meter**, full-height syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, **persistent Long-Term Memory** with **one-click Factory Reset**, **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
+Describe a change in plain English. Inspect the draft before installing it locally. Use **Undo install** to restore the previous card set before making other edits. Studio includes **kid-safe live internet & image search (`api.searchImages` + `api.fetchJson`)**, a **draggable, resizable, collapsible right side panel**, **full-screen BOBBY-DEX mode (`⛶` / `Esc`)**, **true-to-life hands-free `"Hey Bobby"` voice simulation**, a **live AI Pipeline Latency X-Ray meter**, full-height syntax-highlighted Code Inspector (`HTML` / `CSS` / `JS` / `JSON`), configurable **Mini-MCP Tools (`QUERY` + `ACTION`)**, **persistent Long-Term Memory** with **one-click Factory Reset**, **`🚀 Push to Pi`**, and conditional **`⬆️ Push to Git`**.
 
 - **Included Custom Mini-App — *Rotom Card Scanner* ([`pi/hud/custom_apps.json`](pi/hud/custom_apps.json))**: Zero-scroll 7" widescreen holographic Pokémon scanner supporting **all 1,025+ Pokémon** with live official high-res PokéAPI artwork, `✨ Shiny` artwork toggle, dynamic 18-type theming, animated `ATK / DEF / SPD` stat bars, and full voice control (*"Hey Bobby, open Rotom Card Scanner"*, *"Scan Mewtwo"*, *"Toggle shiny"*).
 
@@ -42,12 +48,12 @@ Every slide fits comfortably on a laptop screen with zero vertical scrolling, op
 - **Local Gitignored `.env` Vault (`/api/local-vault`)**: Loopback-only (`127.0.0.1` / `::1`), `0600`-permissioned local `.env` sync + server-side key fallback so API keys survive browser refreshes, profile changes, and simulator resets without ever exposing raw secrets outside localhost.
 - **Hot-Reload Dev Server (`npm run dev`)**: Uses Node 22/24 native `node --watch server.js` so backend edits to `server.js` or `qa-engine.js` reload in ~150ms without restarting or interrupting active UI state.
 - **One-Click SSH/SFTP Pi Deployer + Zero-Dep Hardware Diagnostics**: Non-interactive `sudo -S` wrapper, IPv4 `.local` mDNS caching, zero-dependency ALSA/stdlib speaker & USB mic diagnostics (`pi/test_helpers.py`), PipeWire HDMI default-sink guard (prevents USB mics with 3.5mm jacks like the Movo GM-7 from hijacking speaker output), and **`🔌 Auto-Start on Boot`**.
-- **Personal System Prompt & Global Age Guard Builder (Slide 14)**: Configures Myles's birthday, computed age, strict/moderate/off **Global Content Age Guard**, likes, dislikes, and humor style—enforced across chat, YouTube Music search/playback, and Mini-App image search.
+- **Personal System Prompt & Global Age Guard Builder (Slide 14)**: Configures Myles's birthday, computed age, strict/moderate/off **Global Content Age Guard**, likes, dislikes, and humor style—used for voice guidance and music filtering. Metadata and search filters can miss unsuitable material.
 - **BOBBY-DEX Mini App Studio (Slide 15)** & **Autonomous HIL QA Lab (Slide 16)**.
 
 ### BOBBY-DEX OS on Raspberry Pi 4 (`http://<pi-ip>:8080`)
 - **6-Page Swipeable 7-Inch (1024×600) Touchscreen UX** (see [`docs/smart-display-ux-research.md`](docs/smart-display-ux-research.md)):
-  - **Page 0 — Home**: Oversized digital clock, `STANDBY • HEY BOBBY` status pill, ambient alarm/timer/snooze pills, quick-launch `☀️ Start My Day` & `🌙 Sleep` buttons, glanceable latest DEX summary or top quest, and tap-to-talk visor.
+  - **Page 0 — Home**: Illustrated clock, quiet breaks, a pixel drawing challenge, live alarm and timer controls, morning and sleep shortcuts, a glance card and tap-to-talk.
   - **Page 1 — Quests**: Homework Due & Reminders lists with Pokéball checkboxes, custom alert times, and 8 synthesized alert sounds.
   - **Page 2 — Alarms & Timers**: Quick-tap timers (`+1m` to `+30m`) + voice second/minute timers, live countdowns, smart snooze modes (`Standard`, `Escalate`, `Math Challenge`, `No Snooze`), and optional *"Auto-launch Start My Day"* on alarm dismiss.
   - **Page 3 — ☀️ Start My Day**: Customizable multi-step morning sequence (`Bed Roll` timer, `Tell Jokes`, `Play Music`, `Kid-Friendly News` from NASA/NPR/BBC RSS + Gemini radio host, `Custom Message`) with strict `runId`/`stepId` screen↔voice sync, voice `"Next step"` / `"Skip step"`, and instant ~40ms speech cutoff on Stop.
@@ -121,7 +127,7 @@ Every custom app or built-in card mod stored in [`pi/hud/custom_apps.json`](pi/h
 - `api.reportState(stateObj)` — Publishes live card context so Bobby always knows what's currently displayed on the card.
 - `api.onToolCall(async (tool, params) => result)` — Handles both `[QUERY]` tools (return JSON data to Bobby) and `[ACTION]` tools (update UI / trigger actions).
 - `await api.searchImages(query, limit = 4)` — **Built-in Kid-Safe Image Search** (`GET /api/apps/image-search`): Age-Guard filtered, CORS-free, zero API keys. Automatically returns official + shiny high-res artwork, stats, types, and moves from **PokéAPI** for Pokémon queries, and SafeSearch-enforced **Openverse (`mature=false`)** / **Wikimedia Commons** images for general topics.
-- `await api.fetchJson(url)` — **Built-in Safe JSON Fetcher** (`GET /api/apps/proxy`): Tries direct HTTPS fetch first and automatically falls back to Bobby's SSRF-guarded, Age-Guard–filtered proxy so CORS never blocks kid-safe public APIs (PokéAPI, Open-Meteo, NASA, Wikipedia, etc.).
+- `await api.fetchJson(url)` — **Built-in Safe JSON Fetcher** (`GET /api/apps/proxy`): Standalone cards ask the host to fetch JSON through the filtered proxy. Trusted built-in mods can also make direct requests. Review the sources you use.
 - `api.onClockTick(({ hours, minutes, seconds, minuteChanged, hourChanged, now }) => ...)` — Syncs built-in clock mods (`target: "home-clock"`) to BOBBY-DEX's real clock.
 - `api.onCleanup(fn)` — Optional teardown hook before reloading/removing a mod.
 
@@ -172,6 +178,7 @@ Keys entered in Slide 8 automatically persist to a local `0600`-permissioned `.e
 heybobby/
 ├── server.js                     # Mission Control Express server, SSH/SFTP deployer, .env vault,
 │                                 # kid-safe image/API proxy, Studio backend & QA Lab SSE routes
+├── studio-revisions.js           # Draft review, change detection and one-step undo
 ├── qa-engine.js                  # Autonomous HIL QA runner (PipeWire virtual audio, wf-recorder/grim,
 │                                 # Gemini 3 multimodal judge & Git-isolated Auto-Heal patcher)
 ├── hey_bobby.onnx                # Custom trained "Hey Bobby" openWakeWord neural model (deployed to Pi)

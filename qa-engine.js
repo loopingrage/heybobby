@@ -332,7 +332,7 @@ function downloadFilesSFTP(sshConfig, resolveSSHConfig, remoteToLocalMap) {
   });
 }
 
-function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, loadPiSourceFiles, readCustomApps, serverLog }) {
+function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, loadPiSourceFiles, hudDeploymentFiles, readCustomApps, serverLog }) {
   let activeRun = null;
   const hostIpCache = new Map();
 
@@ -374,10 +374,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
-      [`${home}/bobby/hud/index.html`]: sources['hud/index.html'],
-      [`${home}/bobby/hud/hud.css`]: sources['hud/hud.css'],
-      [`${home}/bobby/hud/hud.js`]: sources['hud/hud.js'],
-      [`${home}/bobby/hud/custom_apps.json`]: sources['hud/custom_apps.json'],
+      ...hudDeploymentFiles(home, sources),
     });
 
     const cmd = [
@@ -474,10 +471,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
-      [`${home}/bobby/hud/index.html`]: sources['hud/index.html'],
-      [`${home}/bobby/hud/hud.css`]: sources['hud/hud.css'],
-      [`${home}/bobby/hud/hud.js`]: sources['hud/hud.js'],
-      [`${home}/bobby/hud/custom_apps.json`]: sources['hud/custom_apps.json'],
+      ...hudDeploymentFiles(home, sources),
     });
     const cmdLines = [
       'UID_NUM=$(id -u)',

@@ -24,7 +24,7 @@
   <!-- Minimal Floating Corner Controls (No Big Header Bar!) -->
   <div id="cornerBrand" class="corner-brand" role="button" tabindex="0" title="Tap to Talk">
     <span class="mini-lens"></span>
-    <span class="corner-label">BOBBY-DEX</span>
+    <span class="corner-label">Bobby Dex</span>
     <span id="mutedPill" class="muted-pill">MUTED</span>
   </div>
 
@@ -60,6 +60,55 @@
       <div class="home-grid">
         <!-- Hero Clock & Live Activity Card -->
         <div id="homeClockCard" class="glass-card clock-card">
+          <!-- The lookout. Inline so the kiosk can draw it offline. -->
+          <svg class="lookout" viewBox="0 0 540 470" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="dusk" x2="0" y2="1">
+                <stop stop-color="#14283c"/><stop offset=".36" stop-color="#29506a"/>
+                <stop offset=".58" stop-color="#cb847a"/><stop offset=".7" stop-color="#ffbc80"/>
+              </linearGradient>
+              <linearGradient id="lake" x2="0" y2="1">
+                <stop stop-color="#548392"/><stop offset=".7" stop-color="#132d39"/>
+              </linearGradient>
+              <path id="fir" d="M0 0l-5 12h2l-5 10h3l-6 11h9v5h4v-5h9l-6-11h3L3 12h2Z"/>
+              <g id="grove">
+                <use href="#fir" transform="translate(0 9) scale(.8)"/><use href="#fir" x="13"/>
+                <use href="#fir" transform="translate(26 16) scale(.6)"/>
+              </g>
+            </defs>
+            <path fill="url(#dusk)" d="M0 0h540v470H0z"/>
+            <g fill="#fff8e1">
+              <circle cx="396" cy="66" r="1.5"/><circle cx="368" cy="97" r="1"/>
+              <circle cx="496" cy="124" r="1.4"/><circle cx="285" cy="36" r="1"/>
+              <path d="M457 40l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
+              <circle cx="404" cy="253" r="62" opacity=".1"/><circle cx="404" cy="253" r="46" fill="#ffe1a5"/>
+              <path opacity=".4" d="M269 249h109l-36-4-11-4-9 3-18-1zm153-38h118v-11l-21 4-38-2-11 5z"/>
+            </g>
+            <path fill="#966773" d="M0 246l56 10 40-20 60 31 50-7 36 14 53-30 17 8 13-3 48 32 38-11 33 7 96-58v119H0Z"/>
+            <path fill="#455572" d="M0 222l89 47 31-5 78 23 49-7 86 18 73-14 62-31 72-5v115H0Z"/>
+            <path fill="#214459" d="M0 254l54 20 35 6 43 12 84 7 82 16 105-18 70-4 67-33v86H0Z"/>
+            <path fill="url(#lake)" d="M0 315h540v155H0z"/>
+            <path fill="#efb798" opacity=".7" d="M283 315h180l-128 4 59 2-84 4 47 3-108 4 56-6-35-4 65-4zM243 345h71l-47 3zm79-9h46l-32 2z"/>
+            <g fill="#112b37">
+              <path d="M0 285l115 8 99 37 40 5-122 9-132 23zm540 7-66 26-84 18-68 29 218 10Z"/>
+              <use href="#grove" x="157" y="291"/><use href="#grove" x="119" y="275"/>
+              <use href="#grove" x="411" y="307"/><use href="#grove" x="455" y="289"/>
+              <use href="#grove" transform="translate(492 243) scale(2)"/>
+            </g>
+            <g fill="#0b2029">
+              <path d="M0 273l70 18 56 34 79 37 114 16 117-38 104-16v146H0Z"/>
+              <use href="#grove" transform="translate(12 182) scale(3.5)"/>
+              <use href="#grove" transform="translate(75 251) scale(2)"/>
+              <use href="#grove" x="130" y="308"/>
+              <use href="#grove" x="387" y="324"/>
+              <path d="M423 345v-55h-9l37-23 37 23h-9v55z"/>
+              <path stroke="#0b2029" stroke-width="4" d="M451 271v-42"/>
+              <path fill="#ff8669" d="M453 230l28 6-28 6z"/>
+              <rect x="429" y="291" width="44" height="22" rx="7" fill="#30454a"/>
+              <path stroke="#ffe4a1" stroke-width="6" stroke-linecap="round" d="M443 298v8m16-8v8"/>
+            </g>
+          </svg>
+          <button type="button" id="lookoutBtn" aria-label="Open pixel postcards" title="Visit the lookout"></button>
           <div class="clock-kicker">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2.2" />
@@ -84,8 +133,11 @@
               <span id="liveTimerVal">00:00</span>
               <span id="liveTimerLabel" style="font-size:0.74rem; opacity:0.85;"></span>
             </div>
-            <button id="startDayHomePill" class="ambient-pill morning-pill" type="button" title="Launch Start My Day Morning Routine">☀️ Start My Day</button>
-            <button id="sleepHomePill" class="ambient-pill sleep-pill" type="button" title="Open Sleep Stories">🌙 Sleep</button>
+            </div>
+          <div class="clock-actions">
+            <button id="momentBtn" type="button">My moment</button>
+            <button id="startDayHomePill" class="ambient-pill morning-pill" type="button" title="Launch Start My Day Morning Routine">Start my day</button>
+            <button id="sleepHomePill" class="ambient-pill sleep-pill" type="button" title="Open Sleep Stories">Sleep stories</button>
           </div>
 
           <div id="homeClockMods" class="card-mods-slot"></div>
@@ -204,7 +256,7 @@
         <div id="morningCard" class="section-card morning-seq-card">
           <div class="section-head" style="gap:8px;">
             <div class="section-title" style="color: #fde047; font-size:1.02rem; white-space:nowrap;">
-              <span>☀️ Start My Day</span>
+              <span>My morning</span>
               <span id="morningTotalChip" class="count-chip">0 steps</span>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
@@ -219,8 +271,8 @@
         <div class="section-card morning-tools-card">
           <div class="section-head" style="margin-bottom:10px;">
             <div class="section-title" style="color: #7dd3fc;">
-              <span>Build Sequence</span>
-              <span class="count-chip">Any Order • Repeats OK</span>
+              <span>Add a step</span>
+              <span class="count-chip">To your morning</span>
             </div>
           </div>
 
@@ -254,15 +306,15 @@
 
           <div class="morning-music-box">
             <div class="morning-music-head">
-              <span>🎧 Default Music Source</span>
+              <span>Morning music</span>
               <button id="musicPreviewBtn" class="mini-pill-btn" type="button">▶ Test Music</button>
             </div>
             <div class="morning-music-row">
               <select id="morningMusicProvider" aria-label="Music provider">
-                <option value="radio">📻 Free Kid-Friendly Radio</option>
-                <option value="radiobrowser">🌍 Search Live Stations</option>
-                <option value="ytmusic">▶️ YouTube Music (yt-dlp)</option>
-                <option value="lofi_synth">🎹 Offline Lo-Fi Synth</option>
+                <option value="radio">Radio</option>
+                <option value="radiobrowser">Find a station</option>
+                <option value="ytmusic">YouTube Music</option>
+                <option value="lofi_synth">Offline lo-fi</option>
               </select>
               <select id="morningStationSelect" aria-label="Music station"></select>
             </div>
@@ -282,10 +334,10 @@
         <div id="sleepCard" class="section-card sleep-lib-card">
           <div class="section-head" style="gap:8px; margin-bottom:10px;">
             <div class="section-title" style="color: #c4b5fd; font-size:1.02rem; white-space:nowrap;">
-              <span>🌙 Sleep Stories</span>
+              <span>Sleep stories</span>
               <span id="sleepCountChip" class="count-chip">6 stories</span>
             </div>
-            <button id="sleepPregenBtn" class="add-pill-btn sleep-pregen-btn" type="button" title="Pre-generate soothing slow-cadence ElevenLabs MP3 audio for all built-in stories so they play instantaneously!">⚡ Pre-Gen Audio</button>
+            <button id="sleepPregenBtn" class="add-pill-btn sleep-pregen-btn" type="button" title="Pre-generate soothing slow-cadence ElevenLabs MP3 audio for all built-in stories so they play instantaneously!">Prepare audio</button>
           </div>
           <div id="sleepPregenStatus" class="sleep-pregen-status" style="display:none;"></div>
           <div id="sleepStoriesList" class="scroll-list"></div>
@@ -295,7 +347,7 @@
         <div class="section-card sleep-builder-card">
           <div class="section-head" style="margin-bottom:8px;">
             <div class="section-title" style="color: #93c5fd; font-size:1rem;">
-              <span>✨ Dream Story Builder</span>
+              <span>Make a story</span>
               <span class="count-chip">AI + Soundscapes</span>
             </div>
           </div>
@@ -313,7 +365,7 @@
                 <option value="medium" selected>Medium (~4 min)</option>
                 <option value="long">Long (~7 min)</option>
               </select>
-              <button id="sleepGenBtn" class="sleep-create-btn" type="submit">✨ Create &amp; Play</button>
+              <button id="sleepGenBtn" class="sleep-create-btn" type="submit">Create &amp; play</button>
             </div>
           </form>
 
@@ -375,12 +427,12 @@
 
   <!-- SWIPE PAGINATION DOTS -->
   <nav id="pagerDots" class="pager-dots" aria-label="Pages">
-    <button class="page-dot active" data-goto="0" type="button"><span class="pip"></span>Home</button>
-    <button class="page-dot" data-goto="1" type="button"><span class="pip"></span>Quests</button>
-    <button class="page-dot" data-goto="2" type="button"><span class="pip"></span>Alarms</button>
-    <button class="page-dot" data-goto="3" type="button"><span class="pip"></span>☀️ Morning</button>
-    <button class="page-dot" data-goto="4" type="button"><span class="pip"></span>🌙 Sleep</button>
-    <button class="page-dot" data-goto="5" type="button"><span class="pip"></span>★ My Apps</button>
+    <button class="page-dot active" data-goto="0" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M3 10l9-7 9 7v11h-7v-7h-4v7H3Z"/></svg>Home</button>
+    <button class="page-dot" data-goto="1" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M6 3h12a2 2 0 012 2v15H4V5a2 2 0 012-2M8 11l3 3 5-6"/></svg>Quests</button>
+    <button class="page-dot" data-goto="2" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M12 8v5l3 2M4 4L2 6M20 4l2 2M4 13a8 8 0 1016 0 8 8 0 10-16 0"/></svg>Alarms</button>
+    <button class="page-dot" data-goto="3" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M2 17h20M5 21h14M6 17a6 6 0 0112 0M12 3v4M3 8l2 2m16-2-2 2"/></svg>Morning</button>
+    <button class="page-dot" data-goto="4" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M20 15A9 9 0 019 4 9 9 0 1020 15Z"/></svg>Sleep</button>
+    <button class="page-dot" data-goto="5" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>My Apps</button>
   </nav>
 
   <!-- FULL-FOCUS VOICE & RESPONSE SUMMARY OVERLAY -->
@@ -427,10 +479,19 @@
   </div>
 
   <!-- SLIDE-OVER SETTINGS DRAWER (Seldomly Used Features Hidden Here!) -->
+  <div id="choiceBackdrop" hidden>
+    <section id="choiceSheet" role="dialog" aria-labelledby="choiceTitle">
+      <button type="button" id="choiceClose" aria-label="Close">×</button>
+      <div id="choiceLabel"></div>
+      <h2 id="choiceTitle"></h2>
+      <p id="choiceNote"></p>
+      <div id="choiceActions"></div>
+    </section>
+  </div>
   <div id="drawerBackdrop" class="drawer-backdrop"></div>
   <aside id="settingsDrawer" class="settings-drawer" aria-label="Settings">
     <div class="drawer-head">
-      <div class="drawer-title">Bobby-Dex Settings</div>
+      <div class="drawer-title">Settings</div>
       <button id="closeDrawerBtn" class="sheet-btn" type="button">✕</button>
     </div>
 
@@ -452,8 +513,9 @@
       </div>
     </div>
 
+    <button id="memoryBtn" class="drawer-btn" type="button">Review saved facts</button>
     <div class="setting-group">
-      <div class="setting-label">Pokédex Accent Theme</div>
+      <div class="setting-label">Accent color</div>
       <div class="theme-swatches" id="themeSwatches">
         <button class="swatch active" data-set-theme="crimson" style="background:linear-gradient(135deg,#ef4444,#991b1b);" type="button">Dex</button>
         <button class="swatch" data-set-theme="electric" style="background:linear-gradient(135deg,#facc15,#d97706); color:#1a1002;" type="button">Volt</button>
@@ -465,15 +527,15 @@
     <div class="setting-group">
       <div class="setting-row">
         <div>
-          <div class="setting-label">🎂 User Birthday &amp; Age</div>
-          <div id="settingsAgeLabel" class="setting-sub">Age 10 • Global safety math</div>
+          <div class="setting-label">Birthday</div>
+          <div id="settingsAgeLabel" class="setting-sub">Content settings</div>
         </div>
         <input id="settingsBirthdayInput" type="date" value="2015-12-28" style="height:32px; border-radius:8px; border:1px solid var(--border-bright); background:rgba(15,22,41,0.9); color:var(--text); padding:0 6px; font-size:0.74rem;" />
       </div>
       <div class="setting-row">
         <div>
-          <div class="setting-label">🛡️ Music &amp; Content Filter</div>
-          <div class="setting-sub">Checks age ratings before playing</div>
+          <div class="setting-label">Music filter</div>
+          <div class="setting-sub">Checks available track labels</div>
         </div>
         <select id="settingsAgeFilterSelect" style="height:32px; border-radius:8px; border:1px solid var(--border-bright); background:rgba(15,22,41,0.9); color:var(--text); padding:0 6px; font-size:0.74rem;">
           <option value="strict">Strict</option>
@@ -492,7 +554,8 @@
         <div class="setting-sub">AI Model</div>
         <div id="settingsModel" style="font-family:var(--font-mono); font-size:0.8rem; font-weight:700;">gemini-3.5-flash-lite</div>
       </div>
-      <button id="resetChatBtn" class="drawer-btn" type="button">↺ Clear Conversation Memory</button>
+
+      <button id="resetChatBtn" class="drawer-btn" type="button">Clear recent conversation</button>
       <button id="factoryResetSimBtn" class="drawer-btn danger" type="button" style="display:none;">🧹 Factory Reset Simulator</button>
       <button id="exitKioskBtn" class="drawer-btn danger" type="button">Exit Fullscreen Kiosk</button>
     </div>
@@ -619,7 +682,7 @@
       <button data-demo="summary" type="button">⚡ Demo Pokédex Summary</button>
       <button data-demo="idle" type="button">🏠 Return to Ambient Home</button>
     </div>
-    <button id="previewFab" class="preview-fab" type="button">⚡ Preview Sim</button>
+    <button id="previewFab" class="preview-fab" type="button">Simulator</button>
   </div>
 
   <script src="./hud.js"></script>

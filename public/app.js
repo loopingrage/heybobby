@@ -331,7 +331,7 @@
   function renderAutoNarrateBtn() {
     const btn = $('autoNarrateBtn');
     btn.classList.toggle('on', autoNarrate);
-    btn.textContent = autoNarrate ? '🔊 Auto-Intro: ON' : '🔇 Auto-Intro: OFF';
+    btn.textContent = autoNarrate ? 'Narration on' : 'Narration off';
   }
   renderAutoNarrateBtn();
 
@@ -549,6 +549,10 @@
     } catch (_) {}
   }
 
+  let lastLesson = 1;
+  $('deckTopBtn').addEventListener('click', () => goSlide(lastLesson, false));
+  $('studioTopBtn').addEventListener('click', () => goSlide(15, false));
+
   function goSlide(idx, triggerAutoIntro = true, opts = {}) {
     stopNarration();
     stopStoryAnimation();
@@ -559,7 +563,16 @@
 
     slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
     stepBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.slide) === currentSlide));
-    $('qaLabTopBtn')?.classList.toggle('active', currentSlide === 16);
+    if (currentSlide > 0 && currentSlide < 15) lastLesson = currentSlide;
+    const workspace = currentSlide === 16 ? 'qaLab' : currentSlide === 15 ? 'studio' : 'deck';
+    document.body.dataset.workspace = workspace;
+    for (const button of document.querySelectorAll('.workspaces button')) {
+      if (button.id === workspace + 'TopBtn') button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    if (workspace === 'deck') {
+      document.querySelector('.step-btn.active')?.scrollIntoView({block:'nearest'});
+    }
     document.querySelector('.stage')?.classList.toggle('studio-mode', currentSlide === 15);
 
     $('slideCounter').textContent =
@@ -620,6 +633,7 @@
 
   // Keyboard Controls: Escape stops voice; Left/Right steps card-by-card & narrates!
   document.addEventListener('keydown', (e) => {
+    if ($('reviewDialog')?.open) return;
     if (e.key === 'Escape') {
       if ($('builderCertModal')?.classList.contains('open')) {
         closeBuilderCertificate();
@@ -638,6 +652,7 @@
 
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
 
+    if (currentSlide >= 15 || (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON')) return;
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
       if (currentSlide === 1) {
@@ -1886,7 +1901,7 @@
     const af = getAgeFilterMode();
 
     const parts = [];
-    if (dob) parts.push(`User Birthday: ${dob}${age !== null ? ` (Exact Current Age: ${age} years old)` : ''} | Content Age Guard: ${af.toUpperCase()}`);
+    parts.push(`${age !== null && af !== 'off' ? `Age: ${age} | ` : ''}Content Age Guard: ${af.toUpperCase()}`);
     if (notes) parts.push(`Core Identity & Rules: ${notes}`);
     if (likes.length) parts.push(`Myles's Likes & Interests: ${likes.join(', ')}`);
     if (dislikes) parts.push(`Dislikes / Things to Avoid: ${dislikes}`);
@@ -2276,7 +2291,10 @@
     }));
   }
 
-  function invokeHudToolLive(appId, tool, params = {}) {
+  function invokeHudToolLive(appId, tool, params = {}, queryOnly = false) {
+    if (queryOnly && appId.startsWith('builtin-') && !tool.startsWith('query_') && tool !== 'get_current_time') {
+      return Promise.resolve({ ok: false, error: 'Use an action for changes.' });
+    }
     return new Promise((resolve) => {
       const reqId = `studio-req-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const timer = setTimeout(() => {
@@ -2312,7 +2330,7 @@
 
       sendStudioHudCmd({
         type: 'uiCommand',
-        data: { type: 'app_tool_call', requestId: reqId, appId, tool, params },
+        data: { type: 'app_tool_call', requestId: reqId, appId, tool, params, queryOnly },
       });
     });
   }
@@ -2321,6 +2339,7 @@
     return new Promise((resolve) => {
       let settled = false;
       const onMsg = (e) => {
+        if (e.source !== $('studioHudFrame').contentWindow || e.origin !== location.origin) return;
         if (e.data && e.data.type === 'bobbyStudioSnapshot') {
           settled = true;
           window.removeEventListener('message', onMsg);
@@ -2769,7 +2788,7 @@
         const traceLines = [`🗣️ Myles: "${userPrompt}"`];
         if (d.mode === 'tool_call' && d.toolCall) {
           traceLines.push(`🔌 Tool Call: ${d.toolCall.appId}.${d.toolCall.tool}(${JSON.stringify(d.toolCall.params || {})})`);
-          const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {});
+          const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {}, true);
           traceLines.push(`📦 App Returned: ${JSON.stringify(toolRes.ok ? toolRes.result : { error: toolRes.error })}`);
           const r2 = await fetch('/api/studio/simulate-ask', {
             method: 'POST',
@@ -2863,6 +2882,7 @@
 
   // Listen for Card Click, Live App State, Tool Results & Page Changes from inside the BOBBY-DEX iframe
   window.addEventListener('message', (e) => {
+    if (e.source !== $('studioHudFrame').contentWindow || e.origin !== location.origin) return;
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'bobbyInspectCard' && e.data.appId) {
       openStudioCodeInspector(e.data.appId, 'html');
@@ -3519,7 +3539,7 @@
         traceLines.push(`🔌 Tool Call: ${d.toolCall.appId}.${d.toolCall.tool}(${JSON.stringify(d.toolCall.params || {})})`);
         sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: `Asking ${d.toolCall.appId} → ${d.toolCall.tool}()...` });
         const tToolStart = performance.now();
-        const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {});
+        const toolRes = await invokeHudToolLive(d.toolCall.appId, d.toolCall.tool, d.toolCall.params || {}, true);
         xrayState.tool = { name: d.toolCall.tool, status: 'done', ms: performance.now() - tToolStart };
         xrayState.gemini = { status: 'active' };
         renderStudioXray(xrayState);
@@ -3990,6 +4010,7 @@
     if (removeBtn) {
       e.stopPropagation();
       const appId = removeBtn.dataset.removeApp;
+      if (!confirm('Remove this card from Studio? Your Pi stays unchanged.')) return;
       const res = await fetch(`/api/studio/apps/${encodeURIComponent(appId)}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) {
@@ -4039,12 +4060,12 @@
     const prose = rawText.replace(/```(?:bobby-card|json)[\s\S]*?```/gi, '').trim();
     let html = `<div class="chat-role">✨ Gemini Co-Pilot</div>`;
     if (prose) html += `<div>${escapeHtml(prose)}</div>`;
-    if (appTitle) {
+    if (appTitle && studioApps.some(a => a.id === appId)) {
       const appObj = appId ? studioApps.find((a) => a.id === appId) : null;
       const targetKey = appTarget || appObj?.target || 'custom';
       const locLabel = TARGET_LABEL_MAP[targetKey] || '★ My Apps';
       const clickableAttr = appId ? ` data-inspect-badge="${escapeHtml(appId)}" style="cursor:pointer;" title="Click to view syntax-highlighted code"` : '';
-      html += `<div class="chat-app-badge"${clickableAttr}>⚡ Live in ${escapeHtml(locLabel)}: ${escapeHtml(appTitle)}${appId ? ' • &lt;/&gt; View Code' : ''}</div>`;
+      html += `<div class="chat-app-badge"${clickableAttr}>Card in ${escapeHtml(locLabel)}: ${escapeHtml(appTitle)}${appId ? ' • &lt;/&gt; View Code' : ''}</div>`;
     }
     return html;
   }
@@ -4083,9 +4104,9 @@
     if (!session || !session.messages.length) {
       stream.innerHTML = `
         <div class="chat-empty">
-          <div style="font-size:1.8rem; margin-bottom:6px;">✨🛠️✨</div>
-          <strong style="font-family:var(--font-display); color:var(--text); font-size:1.05rem;">Myles's AI Mini-App Builder</strong>
-          <p style="font-size:0.84rem; margin:6px 0 0;">Tell Gemini what card or mini-app to invent for BOBBY-DEX, then keep chatting to upgrade it!</p>
+          <div class="brand-mark" aria-hidden="true"></div>
+          <strong style="font-family:var(--font-display); color:var(--text); font-size:1.05rem;">What should we make, Myles?</strong>
+          <p style="font-size:0.84rem; margin:6px 0 0;">Start with a sketch in words. What happens when you tap the screen?</p>
           <div class="idea-chips">
             <button class="idea-chip" data-idea="Build a Basketball Shot Tracker card with +1, +2, +3 buttons, a streak counter, and a Reset button!" type="button">🏀 Shot Tracker</button>
             <button class="idea-chip" data-idea="Create a fun Pokémon Type Matchup Quiz card where I guess which type is super effective and earn points!" type="button">⚡ Poké Type Quiz</button>
@@ -4110,13 +4131,78 @@
     stream.scrollTop = stream.scrollHeight;
   }
 
+  async function changeCards(action, body) {
+    const response = await fetch('/api/studio/' + action, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || 'Unable to update cards.');
+    $('undoStudioBtn').hidden = !result.canUndo;
+    return result.apps;
+  }
+
+  async function reviewCards(draft) {
+    const dialog = $('reviewDialog');
+    const changes = $('reviewChanges');
+    changes.replaceChildren();
+    function add(parent, tag, text) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    for (const card of draft.updatedApps) {
+      const previous = draft.apps.find(a => a.id === card.id);
+      const code = [card.js, card.css, card.html].join('\n');
+      const fields = ['html','css','js','tools'].filter(k => JSON.stringify(card[k]) !== JSON.stringify(previous?.[k]));
+      const item = add(changes, 'article', '');
+      add(item, 'strong', (previous ? 'Update · ' : 'New · ') + card.title);
+      add(item, 'p', card.target === 'custom' ? 'Runs inside a separate card.' :
+        'Review with Papa. This change runs directly inside Bobby’s ' + card.target + ' screen.');
+      const clues = [];
+      if (/api\.save|localStorage/.test(code)) clues.push('Saves data');
+      if (/fetch|searchImages|https?:|XMLHttpRequest/.test(code)) clues.push('Uses the web');
+      if (card.tools.length) clues.push('Voice tools · ' + card.tools.map(t => t.name).join(', '));
+      add(item, 'p', clues.join('  /  ') || 'No obvious storage, web or voice calls.');
+      const details = add(item, 'details', '');
+      add(details, 'summary', 'Inspect code · ' + (fields.join(', ') || 'no source changes'));
+      for (const version of [card, previous].filter(Boolean)) {
+        add(details, 'h3', version === card ? 'Proposed' : 'Current');
+        add(details, 'pre', [version.html, version.css, version.js, JSON.stringify(version.tools, null, 2)].join('\n\n'));
+      }
+    }
+    dialog.returnValue = 'skip';
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.showModal();
+    await closed;
+    const install = dialog.returnValue === 'install';
+    draft.apps = await changeCards('review', { token: draft.draftToken, install });
+    return install;
+  }
+
+  $('undoStudioBtn').onclick = async () => {
+    if (!confirm('Restore all Studio cards to just before the last install? Your Pi and chats stay unchanged.')) return;
+    try {
+      studioApps = await changeCards('undo', { restore: true });
+      closeStudioCodeInspector();
+      renderInstalledApps();
+      renderStudioChat();
+      sendStudioHudCmd({ type: 'reloadCustomApps' });
+      refreshStudioGitStatus();
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
   async function loadStudioState() {
+    if (studioStreaming) return;
     try {
       const res = await fetch('/api/studio/sessions');
       const data = await res.json();
-      if (!data.ok) return;
+      if (!data.ok || studioStreaming) return;
       studioSessions = data.sessions || [];
       studioApps = data.apps || [];
+      $('undoStudioBtn').hidden = !data.canUndo;
       if (!studioSessions.length) {
         const cr = await fetch('/api/studio/sessions', {
           method: 'POST',
@@ -4248,7 +4334,7 @@
       let gotError = false;
       const liveTextDiv = modelBubble.querySelector('.live-stream-text');
 
-      function handleStudioSseBlock(raw) {
+      async function handleStudioSseBlock(raw) {
         const line = raw.trim();
         if (!line.startsWith('data:')) return;
         const evt = JSON.parse(line.slice(5).trim());
@@ -4265,6 +4351,11 @@
           gotDone = true;
           studioSessions = evt.data.sessions || studioSessions;
           activeSessionId = evt.data.session?.id || activeSessionId;
+          if (evt.data.draftToken && !(await reviewCards(evt.data))) {
+            renderStudioSessionsDropdown();
+            liveTextDiv.textContent = 'Kept your current version. You can ask for changes to the draft.';
+            return;
+          }
           studioApps = evt.data.apps || studioApps;
           const touchedIds = Array.isArray(evt.data.touchedAppIds) && evt.data.touchedAppIds.length
             ? evt.data.touchedAppIds
@@ -4299,9 +4390,9 @@
         buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
         const events = buf.split('\n\n');
         buf = events.pop() || '';
-        for (const raw of events) handleStudioSseBlock(raw);
+        for (const raw of events) await handleStudioSseBlock(raw);
       }
-      if (buf.trim()) handleStudioSseBlock(buf);
+      if (buf.trim()) await handleStudioSseBlock(buf);
 
       if (!gotDone && !gotError) {
         liveTextDiv.textContent = accText
@@ -4309,13 +4400,13 @@
           : '❌ Stream ended before Gemini replied. Check ⌘ Logs for details.';
       }
     } catch (err) {
-      modelBubble.querySelector('.live-stream-text').textContent = `❌ Error: ${err.message}`;
+      (modelBubble.querySelector('.live-stream-text') || modelBubble).textContent = `❌ Error: ${err.message}`;
       appendLog(`[Studio] ❌ ${err.message}`, 'done-err');
       openConsole();
     } finally {
       studioStreaming = false;
       $('studioSendBtn').disabled = false;
-      $('studioSendBtn').textContent = 'Send ✨';
+      $('studioSendBtn').textContent = 'Send ↑';
       streamEl.scrollTop = streamEl.scrollHeight;
     }
   });

@@ -561,6 +561,8 @@ class HudRequestHandler(BaseHTTPRequestHandler):
         with open(full_path, "rb") as f:
             data = f.read()
         self.send_response(200)
+        if rel == "noto-emoji.woff2":
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -899,6 +901,10 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             elif kind == "alarm":
                 RUNTIME.cards.toggle_alarm(item_id)
             return self._send_json({"ok": True})
+
+        if req_path == "/api/cards/forget":
+            removed = RUNTIME.cards.forget_fact(body.get("id"))
+            return self._send_json({"ok": removed})
 
         if req_path == "/api/cards/delete":
             kind = body.get("kind")
