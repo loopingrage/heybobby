@@ -20,6 +20,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | --- | --- |
 | 🎙️ **Hands-free conversation** | Say “Hey Bobby” or tap the mic. Answer a question, pick “number two” or ask a follow-up without repeating the wake word. A soft cue and a shrinking indicator tell you when Bobby is listening. |
 | 🗣️ **Voice and touch together** | Start by voice and finish with a tap. Browse quietly by touch. Interrupt a spoken reply, mute the speakers or pause microphone listening independently. |
+| 🌤️ **Lookout clock** | Watch the sun cross the lake and the stars come out. Turn on local weather for a tiny temperature reading, real sunrise and sunset times, clouds, fog, rain and snow. |
 | 🧭 **Home and quests** | See the next alarm and today's open tasks. Add homework by subject and due date, set timed reminders and check things off as you go. |
 | 🌱 **My moment** | Pick one quest for ten quiet minutes, take a five-minute break or get a single idea for something to do away from the screen. |
 | ⏰ **Alarms and timers** | Choose sounds and snooze limits, link a wake-up to a routine, or just say “Stop” while it rings. Unattended chimes stop after a minute. |
@@ -30,6 +31,14 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🧠 **Teach Bobby** | Choose among illustrated matches when speech gets fuzzy. Save a nickname or sound-alike on the device, try it again and forget it whenever you like. |
 | 🎨 **Pixel postcards** | Find the hidden 8 × 8 drawing board, pass a mystery picture to a friend and see each row turn into binary as you draw. |
 | ⚙️ **Personal settings** | Switch on a low-glare night display, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
+
+<p align="center">
+  <img src="docs/tour/clock-noon.png" width="32%" alt="Noon sunlight over the lookout">
+  <img src="docs/tour/clock-rain.png" width="32%" alt="Rain falling over the lake">
+  <img src="docs/tour/clock-night.png" width="32%" alt="Moonlight and stars above the cabin">
+</p>
+
+*One clock, three skies. These previews use sample weather.* The landscape follows local time offline. In **Settings → Clock weather**, choose **Use my area** or enter a nearby US ZIP. [Open-Meteo](https://open-meteo.com/) receives the ZIP you look up and rounded coordinates for forecast requests. Only the rounded area is saved on the device. **Turn off** clears it.
 
 ### On the laptop in Mission Control
 
