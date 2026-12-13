@@ -95,7 +95,7 @@
         <button class="step-btn" data-slide="10" type="button"><span class="step-num">10</span><div><div class="step-name">"Hey Bobby"</div><div class="step-time">~8 min • Wake Word</div></div></button>
         <button class="step-btn" data-slide="11" type="button"><span class="step-num">11</span><div><div class="step-name">Bobby's Brain</div><div class="step-time">~7 min • Gemini LLM</div></div></button>
         <button class="step-btn" data-slide="12" type="button"><span class="step-num">12</span><div><div class="step-name">Launch BOBBY-DEX</div><div class="step-time">~8 min • 7" Screen!</div></div></button>
-        <button class="step-btn" data-slide="13" type="button"><span class="step-num">13</span><div><div class="step-name">Silly Voice Lab</div><div class="step-time">~8 min • Voices</div></div></button>
+        <button class="step-btn" data-slide="13" type="button"><span class="step-num">13</span><div><div class="step-name">Voice &amp; Personality</div><div class="step-time">~8 min • Voices</div></div></button>
         <button class="step-btn" data-slide="14" type="button"><span class="step-num">14</span><div><div class="step-name">About Myles Profile</div><div class="step-time">~6 min • System Prompt</div></div></button>
         <button class="step-btn" data-slide="15" type="button"><span class="step-num">15</span><div><div class="step-name">Mini App Studio</div><div class="step-time">∞ min • Build Apps!</div></div></button>
       </nav>
@@ -1034,7 +1034,7 @@
         <div class="slide-hero">
           <div>
             <div class="kicker violet">13 &nbsp; / &nbsp; CREATIVE PLAYGROUND</div>
-            <h1>Give Bobby a personality</h1>
+            <h1>Bobby’s voice &amp; personality</h1>
           </div>
           <div class="poke-buddy" style="--poke-glow: rgba(168, 85, 247, 0.45);">
             <img src="/assets/pokemon/ditto.png" alt="Ditto" />
@@ -1045,7 +1045,7 @@
         <div class="intro-narration" data-intro-box>
           <button class="speak-btn" data-speak-target="intro" type="button">🔊</button>
           <div class="intro-text" data-narrate-text>
-            You did it! Now for the best part—transform Bobby like Ditto into a rogue starship AI, a chaotic lab genius, or a cyber-pirate captain! Audition his new personality and silly voice right here, then hot-swap his brain straight onto the Pi!
+            Try a voice on your laptop, then use it on the Pi. Bobby will sound different on his next reply. To change how he talks, pick a personality and try a question below.
           </div>
         </div>
 
@@ -1066,19 +1066,34 @@
           </div>
 
           <div class="action-card" style="margin-bottom:0;">
-            <h3>2. Audition on Laptop &amp; Hot-Swap to Pi</h3>
+            <h3>2. Choose Bobby’s voice</h3>
+            <div class="field">
+              <label for="labVoice">ElevenLabs voice</label>
+              <div class="btn-row">
+                <select id="labVoice" disabled style="min-width:0;flex:1"><option value="">Choose a voice</option></select>
+                <button type="button" id="refreshVoices" class="btn btn-ghost btn-sm">Refresh</button>
+              </div>
+              <small id="voiceNote" role="status"></small>
+            </div>
+            <div class="btn-row">
+              <button id="previewVoiceBtn" class="btn btn-amber btn-sm" type="button" disabled>Preview on laptop</button>
+              <button id="applyVoice" class="btn btn-emerald btn-sm" type="button" disabled>Use voice on Pi</button>
+            </div>
+            <audio id="voiceAudio" controls style="width:100%;margin-top:10px;display:none"></audio>
+            <p style="font-size:.8rem;color:var(--text-dim)">Preview uses ElevenLabs credits for a short greeting or the reply below. Refresh after adding a custom voice.</p>
+            <h3>3. Try the personality</h3>
             <div class="btn-row" style="margin-bottom:10px;">
               <input id="sandboxPrompt" style="flex:1; min-width:180px;" value="What would happen if gravity turned off for 10 seconds?" />
             </div>
             <div class="btn-row" style="margin-bottom:10px;">
               <button id="testBrainBtn" class="btn btn-primary btn-sm" type="button">Ask Gemini</button>
-              <button id="previewVoiceBtn" class="btn btn-amber btn-sm" type="button">🔊 Hear Voice Here</button>
+
             </div>
             <div id="sandboxReply" class="reply-box"></div>
-            <audio id="voiceAudio" controls style="width:100%; margin-top:10px; display:none;"></audio>
+
 
             <div class="btn-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-              <button id="hotSwapBtn" class="btn btn-hot" type="button">⚡ Hot-Swap Brain &amp; Restart Bobby on Pi</button>
+              <button id="hotSwapBtn" class="btn btn-hot" type="button">Apply personality &amp; restart Bobby</button>
             </div>
           </div>
         </div>

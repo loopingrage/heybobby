@@ -124,3 +124,10 @@ class LocalTests(unittest.TestCase):
             net.handle("join",dict(id="fake",password="test password"))
             self.assertNotIn("test password",str(run.call_args.args))
             self.assertIn(b"test password",run.call_args.kwargs["input"])
+
+    def test_voice_refresh_between_turns(self):
+        from bobby_engine import current_voice_id
+        with patch("bobby_engine.os.path.expanduser",return_value=str(self.path)):
+            for voice in ("first_voice","second_voice"):
+                self.path.write_text("ELEVENLABS_VOICE_ID="+voice+"\n")
+                self.assertEqual(current_voice_id(), voice)

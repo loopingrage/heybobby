@@ -158,7 +158,7 @@
     }
   });
 
-  hydrateFromLocalVault();
+  const vaultReady = hydrateFromLocalVault();
 
   function syncCustomModelInput() {
     $('geminiModelCustom').style.display = $('geminiModel').value === 'custom' ? 'block' : 'none';
@@ -557,6 +557,8 @@
     clearCardFocus();
     currentSlide = idx === 16 ? 16 : Math.max(0, Math.min(TOTAL_SLIDES, idx));
     currentStepIdx = 0;
+    if (currentSlide === 13) loadVoices();
+    else stopAudition();
     if (currentSlide === 1) slide1BeatCursor = -1;
 
     slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
@@ -1702,44 +1704,111 @@
     handleOnnxFile(e.dataTransfer.files[0]);
   });
 
-  // --- ElevenLabs Voices Fetcher (Slide 7) ---
-  $('fetchVoicesBtn').addEventListener('click', async () => {
-    const btn = $('fetchVoicesBtn');
-    btn.disabled = true;
-    btn.textContent = 'Fetching...';
+  // A single catalog feeds setup and the Voice Lab. Auditioning never changes the Pi.
+  const voicePickers = [$('voicePicker'), $('labVoice')];
+  let catalog = [], catalogRequest = 0, audition = 0;
+  function stopAudition() {
+    audition++;
+    const audio = $('voiceAudio');
+    audio.pause();
+    if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.removeAttribute('src');
+    audio.style.display = 'none';
+    $('previewVoiceBtn').disabled = !$('labVoice').value;
+    $('previewVoiceBtn').textContent = 'Preview on laptop';
+  }
+  function showVoices(id) {
+    const groups = ['My custom voices','Saved library voices','Standard voices'];
+    for (const picker of voicePickers) {
+      picker.replaceChildren();
+      if (!catalog.some(v=>v.id===id)) {
+        const placeholder = new Option('Choose a voice', '');
+        placeholder.disabled = true;
+        picker.add(placeholder);
+      }
+      for (const [index,label] of groups.entries()) {
+        const voices = catalog.filter(v=>v.group===index);
+        if (!voices.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = label;
+        for (const voice of voices) group.append(new Option(voice.name,voice.id));
+        if (picker.querySelector('optgroup')) picker.append(document.createElement('hr'));
+        picker.append(group);
+      }
+      picker.value = id;
+      picker.disabled = !catalog.length;
+    }
+    $('voicePicker').style.display = 'block';
+    updateVoiceControls();
+  }
+  function updateVoiceControls() {
+    const id = $('labVoice').value;
+    $('applyVoice').disabled = $('previewVoiceBtn').disabled = !id;
+    const saved = catalog.find(v=>v.id===$('elevenVoiceId').value.trim());
+    $('voiceNote').textContent = (saved ? 'Saved here · '+saved.name : 'Saved voice unavailable') +
+      (id && id!==saved?.id ? ' · Previewing a different voice.' : '');
+  }
+  function saveVoice(id) {
+    $('elevenVoiceId').value = id;
+    $('elevenVoiceId').dispatchEvent(new Event('input'));
+  }
+  $('voicePicker').onchange = e => saveVoice(e.target.value);
+  $('elevenVoiceId').addEventListener('input', () => {
+    if (catalog.length) { stopAudition(); showVoices($('elevenVoiceId').value.trim()); }
+  });
+  $('labVoice').onchange = () => { stopAudition(); updateVoiceControls(); };
+  async function loadVoices() {
+    const request = ++catalogRequest;
+    await vaultReady;
+    if (request!==catalogRequest) return;
+    stopAudition();
+    const key = $('elevenKey').value.trim();
+    $('voiceNote').textContent = 'Loading voices…';
+    $('refreshVoices').disabled = $('fetchVoicesBtn').disabled = true;
+    $('fetchVoicesBtn').textContent = 'Loading voices…';
     try {
+      if (!key) throw Error('Enter your ElevenLabs key in Cloud Keys, then refresh.');
       const res = await fetch('/api/elevenlabs/voices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ elevenKey: $('elevenKey').value.trim() }),
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({elevenKey:key})
       });
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error);
-      const picker = $('voicePicker');
-      picker.innerHTML = '';
-      data.voices.forEach((v) => {
-        const opt = document.createElement('option');
-        opt.value = v.id;
-        opt.textContent = `${v.name}${v.category && v.category !== 'premade' ? ' [' + v.category.toUpperCase() + ']' : ''}`;
-        picker.appendChild(opt);
-      });
-      picker.style.display = 'block';
-      if (data.voices.some((v) => v.id === $('elevenVoiceId').value.trim())) picker.value = $('elevenVoiceId').value.trim();
-      picker.onchange = () => {
-        $('elevenVoiceId').value = picker.value;
-        localStorage.setItem('bobby_elevenVoiceId', picker.value);
-        queueLocalVaultSave('elevenVoiceId', picker.value, true);
-      };
-      appendLog(`✅ Loaded ${data.voices.length} ElevenLabs voices!`, 'done-ok');
+      if (request!==catalogRequest) return;
+      if (!data.ok || !data.voices?.length) throw Error(data.error || 'No voices available. Check Cloud Keys and refresh.');
+      catalog = data.voices.sort((a,b)=>a.name.localeCompare(b.name));
+      showVoices($('elevenVoiceId').value.trim());
     } catch (err) {
-      openConsole();
-      appendLog(`❌ ElevenLabs fetch error: ${err.message}`, 'done-err');
+      if (request!==catalogRequest) return;
+      catalog = [];
+      showVoices('');
+      $('voiceNote').textContent = err.message;
+      appendLog(err.message,'done-err');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Fetch My ElevenLabs Voices';
+      if (request===catalogRequest) {
+        $('refreshVoices').disabled = $('fetchVoicesBtn').disabled = false;
+        $('fetchVoicesBtn').textContent = 'Fetch My ElevenLabs Voices';
+      }
     }
-  });
+  }
+  $('fetchVoicesBtn').onclick = $('refreshVoices').onclick = loadVoices;
 
+  $('applyVoice').onclick = async () => {
+    const voice = catalog.find(v=>v.id===$('labVoice').value);
+    if (!voice) return;
+    stopAudition();
+    $('labVoice').disabled = $('applyVoice').disabled = $('refreshVoices').disabled = true;
+    $('voiceNote').textContent = 'Updating Bobby…';
+    try {
+      const res = await fetch('/api/setup/voice',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ssh:getPayload().ssh,voiceId:voice.id})});
+      if (!res.ok) throw Error();
+      saveVoice(voice.id);
+      $('voiceNote').textContent = voice.name+' is ready for Bobby’s next spoken reply.';
+    } catch (_) {
+      $('voiceNote').textContent = 'Couldn’t update Bobby. Check the Pi connection in Wi-Fi & SSH, then retry.';
+    } finally {
+      $('labVoice').disabled = $('applyVoice').disabled = $('refreshVoices').disabled = false;
+    }
+  };
   // --- Source Code Viewer (Slide 11) ---
   async function showSourceFile(filename) {
     if (!piSourceCache) {
@@ -1812,6 +1881,9 @@
   });
 
   $('previewVoiceBtn').addEventListener('click', async () => {
+    stopNarration();
+    stopAudition();
+    const version = audition;
     const btn = $('previewVoiceBtn');
     btn.disabled = true;
     btn.textContent = 'Synthesizing...';
@@ -1822,7 +1894,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           elevenKey: $('elevenKey').value.trim(),
-          elevenVoiceId: $('elevenVoiceId').value.trim(),
+          elevenVoiceId: $('labVoice').value,
           text,
         }),
       });
@@ -1830,17 +1902,19 @@
         const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         throw new Error(err.error);
       }
-      const url = URL.createObjectURL(await res.blob());
+      const blob = await res.blob();
+      if (version!==audition) return;
+      const url = URL.createObjectURL(blob);
       const audioEl = $('voiceAudio');
       audioEl.src = url;
       audioEl.style.display = 'block';
       audioEl.play().catch(() => {});
     } catch (err) {
-      openConsole();
+      if (version!==audition) return;
+      $('voiceNote').textContent = 'Preview unavailable. Check ElevenLabs credits and voice access.';
       appendLog(`❌ ElevenLabs preview error: ${err.message}`, 'done-err');
     } finally {
-      btn.disabled = false;
-      btn.textContent = '🔊 Hear Voice Here';
+      if (version===audition) { btn.disabled = false; btn.textContent = 'Preview on laptop'; }
     }
   });
 

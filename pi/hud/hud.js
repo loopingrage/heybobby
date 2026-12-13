@@ -1464,6 +1464,7 @@
     const on = document.body.classList.toggle('night-mode');
     $('nightSwitch').classList.toggle('on', on);
     localStorage.setItem('bobby_hud_night', on ? '1' : '0');
+    paintSky(new Date());
   });
 
   // Pokémon Type Accent Theme
@@ -4049,6 +4050,25 @@
     return ['', 0];
   }
 
+  // Scene selection changes the artwork only. Time and weather stay local.
+  function preference(id, property, fallback) {
+    const buttons = [...$(id).querySelectorAll('button')];
+    const key = 'bobby_clock_' + property;
+    function select(value) {
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset[property] === value));
+      document.body.dataset[property] = value;
+    }
+    const saved = localStorage.getItem(key);
+    select(buttons.some(btn=>btn.dataset[property]===saved) ? saved : fallback);
+    for (const button of buttons) button.onclick = () => {
+      select(button.dataset[property]);
+      localStorage.setItem(key,button.dataset[property]);
+      paintSky(new Date());
+    };
+  }
+  preference('appearance','mode','auto');
+  preference('scenes','scene','lake');
+
   function paintSky(now) {
     const card = $('homeClockCard');
     const minutes = now.getHours()*60 + now.getMinutes();
@@ -4057,10 +4077,17 @@
     const rise = today >= 0 ? localMinutes(report.daily.sunrise[today]) : 360;
     const set = today >= 0 && report.daily.sunset?.[today] ? localMinutes(report.daily.sunset[today]) : 1080;
     const day = minutes >= rise && minutes < set;
+    const {mode} = document.body.dataset;
+    const bedside = document.body.classList.contains('night-mode');
+    document.body.dataset.appearance = bedside ? 'dark' : mode==='auto' ? (day?'light':'dark') : mode;
+    $('appearanceNote').textContent = bedside ? 'Bedside Night Mode is active.' :
+      mode==='auto' ? (today>=0 ? 'Follows local sunrise and sunset.' : 'Light from 6 AM to 6 PM without a forecast.') :
+      'Stays ' + mode + ' until you change it.';
     const phase = day ? (minutes-rise)/(set-rise) : ((minutes-set+1440)%1440)/(1440-set+rise);
     const altitude = Math.sin(Math.PI*phase);
     const distance = Math.min(Math.abs(minutes-rise), Math.abs(minutes-set));
     const light = Math.min(1, Math.max(0, (distance-32)/70));
+    card.style.setProperty('--scene-light', day ? 1 : 1 - .38*light);
     const [label, cover, effect] = skyCondition(report?.current.weather_code);
     const period = day ? 'day' : 'moon';
     card.classList.toggle('sky-moving', card.dataset.sky === period && distance > 1);

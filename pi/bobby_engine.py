@@ -15,7 +15,7 @@ import wave
 import numpy as np
 import requests
 import sounddevice as sd
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from google import genai
 from google.genai import types
 
@@ -884,6 +884,17 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
     return completed
 
 
+def current_voice_id():
+    # Mission Control can change this between turns without restarting the mic.
+    try:
+        saved = dotenv_values(os.path.expanduser("~/bobby/.env"), interpolate=False)
+        if saved.get("ELEVENLABS_VOICE_ID"):
+            return saved["ELEVENLABS_VOICE_ID"].strip()
+    except OSError:
+        pass
+    return os.getenv("ELEVENLABS_VOICE_ID", "").strip() or "JBFqnCBsd6RMkjVDRZzb"
+
+
 def speech_provider():
     return os.getenv("BOBBY_STT_PROVIDER", "deepgram").strip().lower()
 
@@ -1647,7 +1658,7 @@ class BobbyAssistant:
         api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("Missing ELEVENLABS_API_KEY in ~/bobby/.env")
-        voice_id = os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb").strip() or "JBFqnCBsd6RMkjVDRZzb"
+        voice_id = current_voice_id()
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=pcm_24000"
         headers = {
             "xi-api-key": api_key,

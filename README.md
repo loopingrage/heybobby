@@ -33,7 +33,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🧠 **Teach Bobby** | Choose among illustrated matches when speech gets fuzzy. Save a nickname or sound-alike on the device, try it again and forget it whenever you like. |
 | 🎨 **Pixel postcards** | Find the hidden 8 × 8 drawing board, pass a mystery picture to a friend and see each row turn into binary as you draw. |
 | 🧳 **Travel Wi-Fi** | Join a personal Wi-Fi network on the Pi touchscreen. Let weather follow the network or set a ZIP for each stop. |
-| ⚙️ **Personal settings** | Switch on a low-glare night display, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
+| ⚙️ **Personal settings** | Follow sunrise and sunset or keep a light or dark display. Switch on low-glare bedside mode, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
 
 <p align="center">
   <img src="docs/tour/clock-noon.png" width="32%" alt="Noon sunlight over the lookout">
@@ -42,6 +42,10 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 </p>
 
 *One clock, three skies. These previews use sample weather.* The landscape follows local time offline. In **Settings → Clock weather**, choose **Use my area** or enter a nearby US ZIP. [Open-Meteo](https://open-meteo.com/) receives the ZIP you look up and rounded coordinates for forecast requests. Only the rounded area is saved on the device. **Turn off** clears it.
+
+![The Golden Gate Bridge at dusk, Tokyo Tower at night and a Lake Tahoe ski lift in the morning](docs/tour/clock-scenes.png)
+
+**Pick a view in Settings → Clock scene.** Watch a sailboat cross San Francisco Bay, catch the train below Tokyo Tower, ride the chairlift over Lake Tahoe or return to the original Lookout. Every scene follows your local time and weather. In **Appearance**, Auto uses the forecast’s sunrise and sunset or 6 AM to 6 PM offline. Choose Light or Dark to override it. Bedside Night Mode takes priority until you turn it off.
 
 **Taking Bobby along?** Install Auto-start in Mission Control before leaving. On the Pi, open **Settings → Wi-Fi networks**, pick a WPA2 or WPA3 personal network and enter the password on the touchscreen. NetworkManager saves successful connections. The picker skips the family log. Hotel login pages, hidden networks and enterprise sign-ins need the desktop.
 
@@ -52,6 +56,7 @@ Enable **Settings → Clock weather → Automatic city** to estimate the city at
 | Feature | What you can do |
 | --- | --- |
 | 🛠️ **Guided build** | Follow a narrated hardware and software walkthrough, test the mic and speakers, upload a custom wake-word model and launch the Pi kiosk over SSH. |
+| 🎙️ **Voice & Personality** | Open step 13 and refresh after adding a voice in ElevenLabs. Custom voices appear first. **Preview on laptop** uses speech credits. **Use voice on Pi** changes the next ElevenLabs reply over SSH without restarting Bobby. Private local speech and story narrators stay separate. |
 | 🖥️ **Browser simulator** | Try all six touchscreen pages with sample data before buying hardware. Test layouts, timers and mini apps at the size of the real display. |
 | 🧩 **Mini App Studio** | Describe an idea to Gemini, inspect the proposed changes, install or undo them and push apps to the Pi. Give a card voice tools, saved state and filtered web lookups. |
 | 🧪 **Silent hardware QA** | Send synthesized speech and taps to the real Pi, capture the screen and virtual speaker output, then replay the run alongside Gemini's assessment. |

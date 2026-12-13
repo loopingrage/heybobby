@@ -833,35 +833,54 @@ app.post('/api/upload-wakeword', async (req, res) => {
   }
 });
 
-// Fetch user's ElevenLabs voices (including custom silly voices!)
-app.post('/api/elevenlabs/voices', async (req, res) => {
+app.post('/api/setup/voice', async (req,res) => {
+  const host = req.headers.host;
+  if (!isLoopbackReq(req) || !/^(localhost|127\.0\.0\.1):\d+$/.test(host) ||
+      req.headers.origin!=='http://'+host || !req.is('application/json')) return res.sendStatus(403);
+  const {ssh, voiceId} = req.body;
+  if (typeof voiceId!=='string' || !/^[A-Za-z0-9_-]{8,80}$/.test(voiceId)) return res.sendStatus(400);
   try {
-    const apiKey = (req.body?.elevenKey || '').trim();
-    if (!apiKey) return res.status(400).json({ ok: false, error: 'Enter your ElevenLabs API key first.' });
+    // Update only the voice. python-dotenv replaces the file atomically.
+    const script = `cd ~/bobby && test -f .env && grep -q '^def current_voice_id(' bobby_engine.py && venv/bin/python - <<'PY'
+from dotenv import set_key
+if not set_key(".env", "ELEVENLABS_VOICE_ID", "${voiceId}", quote_mode="never")[0]:
+    raise SystemExit(1)
+PY`;
+    const result = await runSSHCommand(ssh,script);
+    if (result.code!==0) return res.sendStatus(502);
+    writeLocalEnvVault({elevenVoiceId:voiceId});
+    res.sendStatus(204);
+  } catch (_) { res.sendStatus(502); }
+});
 
-    const r = await fetch('https://api.elevenlabs.io/v1/voices', {
-      headers: { 'xi-api-key': apiKey },
-    });
-    if (!r.ok) {
-      const txt = await r.text();
-      const msg = `ElevenLabs error (${r.status}): ${txt.slice(0, 180)}`;
-      serverLog('error', `[ElevenLabs] Voices fetch failed: ${msg}`);
-      return res.status(r.status).json({ ok: false, error: msg });
-    }
-    const json = await r.json();
-    const voices = (json.voices || []).map((v) => ({
-      id: v.voice_id,
-      name: v.name,
-      category: v.category || 'premade',
-      accent: v.labels?.accent || '',
-      description: v.labels?.description || v.description || '',
-      previewUrl: v.preview_url || '',
-    }));
-    serverLog('info', `[ElevenLabs] Loaded ${voices.length} voices`);
-    res.json({ ok: true, voices });
-  } catch (err) {
-    serverLog('error', `[ElevenLabs] Voices exception: ${err.message}`);
-    res.status(500).json({ ok: false, error: err.message });
+app.post('/api/elevenlabs/voices', async (req, res) => {
+  if (!isLoopbackReq(req)) return res.sendStatus(403);
+  const apiKey = (req.body?.elevenKey || '').trim();
+  if (!apiKey) return res.status(400).json({ok:false,error:'Enter your ElevenLabs API key first.'});
+  const voices = new Map(), seen = new Set();
+  const signal = AbortSignal.timeout(20000);
+  try {
+    let token;
+    do {
+      const url = new URL('https://api.elevenlabs.io/v2/voices?page_size=100');
+      if (token) url.searchParams.set('next_page_token',token);
+      const r = await fetch(url,{headers:{'xi-api-key':apiKey},signal});
+      if (!r.ok) return res.status(r.status).json({ok:false,error:
+        r.status===401 || r.status===403 ? 'Check the ElevenLabs key and its Voices Read permission.' :
+        'ElevenLabs couldn’t list voices. Try refreshing in a moment.'});
+      const data = await r.json();
+      for (const v of data.voices) {
+        const group = v.category==='premade' ? 2 :
+          v.is_owner || (v.is_owner==null && ['cloned','generated','professional'].includes(v.category)) ? 0 : 1;
+        voices.set(v.voice_id,{id:v.voice_id,name:v.name,category:v.category,group});
+      }
+      token = data.has_more && data.next_page_token;
+      if (data.has_more && (!token || seen.has(token))) throw Error('Invalid pagination');
+      seen.add(token);
+    } while (token);
+    res.set('Cache-Control','no-store').json({ok:true,voices:[...voices.values()]});
+  } catch (_) {
+    res.status(502).json({ok:false,error:'Couldn’t reach the ElevenLabs catalog. Try refreshing.'});
   }
 });
 

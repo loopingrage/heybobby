@@ -3095,3 +3095,51 @@ body:has(#speakerBtn:not([hidden])) .media-dock {max-width:calc(100vw - 460px)}
 #networkKeys button:active {background:#2075a2}
 #networkPicker button:disabled {opacity:.65}
 #openNetwork[hidden] {display:none}
+
+/* Daylight surfaces. The illustration keeps its own sky and white lettering. */
+body[data-appearance=light] {
+  color-scheme:light;
+  --bg:#eef3f4; --surface:#fff; --surface-strong:#e0ecef; --surface-hover:#e3edf0;
+  --text:#102c39; --text-dim:#405e6b; --text-faint:#526c77;
+  --border:#20394920; --border-bright:#23495747;
+  --accent:#ad3728; --accent-2:#006e64; --accent-glow:#a838291c;
+  --emerald:#007253; --gold:#915300; --violet:#7540ab; --coral:#a6324d;
+}
+body[data-appearance=light][data-theme=electric] {--accent:#8b5300;--accent-2:#aa4119}
+body[data-appearance=light][data-theme=water] {--accent:#0067a2;--accent-2:#434db0}
+body[data-appearance=light][data-theme=psychic] {--accent:#7b37b2;--accent-2:#a02a6c}
+body[data-appearance=light] :is(.glass-card,.talk-card,.section-card) {box-shadow:0 4px 14px #132f4009}
+body[data-appearance=light] :is(.sheet-btn,.drawer-btn,.row-card,.timer-btn,.mini-pill-btn,.morning-step-card,.sleep-story-card) {color:var(--text);background:var(--surface)}
+body[data-appearance=light] :is(input,select,textarea):not([type=checkbox]) {background:var(--surface)!important;color:var(--text)!important}
+body[data-appearance=light] .menu-fab {color:var(--text)}
+body[data-appearance=light] #networkKeys button {color:var(--text);background:var(--surface-hover)}
+body[data-appearance=light] .clock-card:not(:has(.card-mods-slot:not(:empty))) :is(.hero-time,.hero-ampm,.hero-date,.clock-kicker) {color:#fffdf5;text-shadow:0 2px 9px #09264070}
+#appearance,#scenes {display:grid;gap:8px;grid-template-columns:repeat(3,1fr);margin-top:10px}
+#scenes {grid-template-columns:repeat(2,minmax(0,1fr))}
+#displaySettings button {border:2px solid var(--border);border-radius:13px;background:var(--surface);color:var(--text);font-size:14px;font-weight:600;min-height:46px;padding:4px;cursor:pointer}
+#displaySettings button[aria-pressed=true] {border-color:var(--accent-2);color:var(--accent-2);background:color-mix(in srgb,var(--accent-2) 10%,var(--surface))}
+#appearanceNote {margin:8px 0 18px}
+#scenes svg {display:block;width:100%;border-radius:8px;margin-bottom:6px}
+#scenes button {padding-bottom:8px}
+.lookout > [data-art] {display:none}
+body[data-scene=lake] #view-lake,body[data-scene=sf] #view-sf,body[data-scene=tokyo] #view-tokyo,body[data-scene=tahoe] #view-tahoe {display:inline}
+body:not([data-scene=lake]) .lookout .ridge {display:none}
+.lookout > [data-art]:not(#view-lake) {filter:brightness(var(--scene-light,1))}
+.windows {opacity:.22}
+[data-sky=moon] .windows {opacity:1}
+@media(prefers-reduced-motion:no-preference) {
+  .lookout .express {animation:metro-cross 24s linear infinite}
+  .lookout .bay-sail {animation:sail 75s ease-in-out alternate infinite}
+  .lookout .ski-lift {animation:ride 17s ease-in-out alternate infinite}
+}
+@keyframes metro-cross {from{transform:translateX(-190px)}60%,to{transform:translateX(550px)}}
+@keyframes sail {from{transform:translateX(-95px)}to{transform:translateX(110px)}}
+@keyframes ride {from{transform:translate(-30px,15px)}to{transform:translate(32px,-16px)}}
+body[data-appearance=light] :is(.type-badge,.meta-tag,.subj-pill,.sim-test-pill,.sleep-idea-chip,.sleep-pregen-status,.sleep-pregen-btn,.sleep-audio-head,.morning-music-head,.morning-music-status) {color:var(--text)}
+body[data-appearance=light] :is(.morning-runner-card,.sleep-player-card,.preview-popover,.media-dock,.ring-math-box) {background:var(--surface)}
+body[data-appearance=light] .timer-active-card [style*="fde68a"] {color:var(--gold)!important}
+/* Isolated apps use their own palette and may assume transparent dark surfaces. */
+body[data-appearance=light] .custom-app-frame {background:#12232f}
+@media(prefers-reduced-motion:reduce) {
+  .lookout .express {transform:translateX(285px)}
+}
