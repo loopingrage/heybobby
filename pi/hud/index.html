@@ -545,9 +545,14 @@
       </div>
     </div>
 
+    <button class="drawer-btn" id="openNetwork" hidden>Wi-Fi networks</button>
     <details class="setting-group" id="weatherSettings">
       <summary class="setting-label">Clock weather</summary>
       <div class="setting-sub">Open-Meteo receives your approximate area and any ZIP you look up. Only the rounded area is saved here. Weather by Open-Meteo · ZIP data by GeoNames.</div>
+      <div id="autoOptions" hidden>
+        <label class="setting-label"><input type="checkbox" id="autoCity"> Automatic city</label>
+        <p class="setting-sub">On startup or a network change, ipwho.is estimates your city from your public IP. No Wi-Fi names or IDs are sent. A ZIP overrides the estimate on this network. Turn off clears all areas.</p>
+      </div>
       <div id="weatherStatus" role="status" class="setting-sub">Off</div>
       <div class="setting-row">
         <button id="weatherLocate" class="sheet-btn" type="button">Use my area</button>
@@ -741,6 +746,19 @@
   </div>
 
   <script src="./scanner.js"></script>
+  <dialog id="networkPicker" aria-label="Wi-Fi networks">
+    <header><strong>Wi-Fi</strong><button class="sheet-btn" id="networkScan">Rescan</button><button class="sheet-btn" id="closeNetwork">Done</button></header>
+    <p id="networkMessage" role="status"></p>
+    <div id="networks"></div>
+    <form id="networkForm" autocomplete="off" hidden>
+      <header>
+        <input id="networkSecret" aria-label="Wi-Fi password" placeholder="Wi-Fi password" type="password" inputmode="none" autocomplete="off" minlength="8" maxlength="63" required>
+        <label><input type="checkbox" id="showNetworkSecret"> Show</label>
+        <button class="sheet-btn" id="networkJoin">Join</button>
+      </header>
+      <div id="networkKeys"></div>
+    </form>
+  </dialog>
   <script src="./hud.js"></script>
   <script defer src="./school.js"></script>
 </body>

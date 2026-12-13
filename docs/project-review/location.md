@@ -4,10 +4,10 @@
 
 ## Set it up
 
-- Under **Settings → Clock weather** choose browser location or a nearby US ZIP. On the Pi, **Locate this Pi over Wi-Fi** offers one explicit [beaconDB](https://beacondb.net/privacy/) lookup using nearby access point identifiers. Bobby excludes locally administered and flagged networks, omits network names and requests no IP fallback. Coverage varies. The result must be within a reported 5 km accuracy radius and is rounded to a tenth of a degree. No family network identifiers were used in development tests.
+- Under **Settings → Clock weather** choose browser location or a nearby US ZIP. On the Pi, **Locate this Pi over Wi-Fi** offers one explicit [beaconDB](https://beacondb.net/privacy/) lookup using nearby access point identifiers. Bobby excludes locally administered and flagged networks, omits network names and requests no IP fallback. Coverage varies. The result must be within a reported 5 km accuracy radius and is rounded to a tenth of a degree. This lookup is separate from Automatic city, which uses [ipwho.is](https://ipwhois.io/documentation) with no Wi-Fi identifiers. The kiosk checks the local NetworkManager profile every ten seconds and keeps manual overrides under a hash of its UUID. Automatic estimates stay in memory. The voice route verifies the network again before using a report.
 - The local clock shares only conditions, temperature, wind and precipitation probability with the voice engine. The engine rejects reports older than 20 minutes. It answers current conditions only.
 - Open **Mission Control → Family → School calendar and nearby places**. Download the fictional example and edit your copy outside Git. Choose a public landmark as the reference and use latitude, longitude in that order. Use unique names and the categories ice cream, library, restaurant, park, store or cafe. Monday is day 0. Use local 24-hour times. Only enter exceptions_checked_through after checking holiday exceptions. After 30 days the engine stops claiming posted hours. Import the JSON with the Pi password. Remove it from Family to clear the list.
-- Answers use a local voice and skip the chat model. A cloud recognizer can still hear the question. For offline input see [speech settings](streaming.md).
+- Saved places and school answers use a local voice. Weather uses the configured voice with a fixed vocabulary for conditions. All three skip the chat model. A cloud recognizer can still hear the question. For offline input see [speech settings](streaming.md).
 
 ## What the API knows
 

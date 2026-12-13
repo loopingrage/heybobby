@@ -3073,3 +3073,25 @@ body:has(#speakerBtn:not([hidden])) .media-dock {max-width:calc(100vw - 460px)}
 }
 @keyframes reply-window { to {transform:scaleX(0)} }
 @media (prefers-reduced-motion:reduce) {.bobby-halo-pill.follow::after {animation:none}}
+
+#networkPicker {
+  margin:auto; width:min(680px,94vw); max-height:95vh; padding:20px;
+  background:var(--surface); color:var(--text); border:1px solid var(--border-bright);
+  border-radius:24px; font-size:18px; overflow:auto;
+}
+#networkPicker::backdrop {background:rgba(4,12,26,.78)}
+#networkPicker header,#networkKeys>div {display:flex;align-items:center;gap:8px}
+#networkPicker strong,#networkSecret {flex:1;min-width:0}
+#networkMessage {margin:14px 0;overflow-wrap:anywhere}
+#networks {display:grid;gap:8px}
+#networks button {text-align:left;overflow-wrap:anywhere}
+#networkKeys>div {margin-top:8px;justify-content:center}
+#networkKeys button,#networkSecret {
+  border:1px solid var(--border-bright);background:#22334b;color:white;
+  height:48px;border-radius:12px;font-size:19px;
+}
+#networkSecret {padding:0 12px}
+#networkKeys button {flex:1;min-width:0;touch-action:manipulation}
+#networkKeys button:active {background:#2075a2}
+#networkPicker button:disabled {opacity:.65}
+#openNetwork[hidden] {display:none}

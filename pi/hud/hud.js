@@ -5,7 +5,7 @@
   // Only committed interactions cross the frame boundary. Never inspect input values.
   function observeControls(send) {
     for (const type of ['click','change','submit']) document.addEventListener(type, e => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || e.target.closest('#networkPicker')) return;
       if (e.target.closest('#weatherKeys')) return send({event:'tap', control:'weatherKey'});
       const el = e.target.closest('#cornerBrand,#talkCard,button,a,input,form,select,textarea,[role=button],[data-goto]') || e.target;
       const id = el.id || el.dataset.control || (el.dataset.poke && 'chip-'+el.dataset.poke) || (el.dataset.goto ? 'page-'+el.dataset.goto : el.classList[0]) || el.tagName;
@@ -552,7 +552,7 @@
       openOverlay('listen');
     } else if (appState === 'SPEAKING') {
       clearTimeout(autoDismissTimer);
-      if (latestResponse && isNavUiAction(latestResponse.action)) {
+      if (subtitle==='private' || (latestResponse && isNavUiAction(latestResponse.action))) {
         closeOverlay();
       } else if (latestResponse) {
         openOverlay('summary');
@@ -4097,12 +4097,177 @@
     return result.json();
   }
 
-  const onKiosk = location.origin === 'http://localhost:8080';
+  const onKiosk = !IS_PREVIEW && location.origin === 'http://localhost:8080';
+  $('autoOptions').hidden = !onKiosk;
+  if (onKiosk) area = null;
   $('wifiOptions').hidden = !onKiosk;
   function clockRequest(path, body) {
     return fetch('/api/clock/' + path, {method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body), signal:AbortSignal.timeout(14000)}).then(r=>r.json());
+      body:JSON.stringify(body), signal:AbortSignal.timeout(path==='join'?46000:14000)}).then(r=>{if(!r.ok) throw Error(); return r.json();});
   }
+  let cityLabel = '';
+  let profile = null;
+  let automatic = false;
+  let checking = false;
+  let retryAt = 0;
+  const profileKey = () => areaKey + ':' + profile;
+  const picker = $('networkPicker');
+  const secret = $('networkSecret');
+  let selected, typingTimer;
+  function clearSecret() {
+    clearTimeout(typingTimer);
+    secret.value = '';
+    secret.type = 'password';
+    $('showNetworkSecret').checked = false;
+  }
+  function keyboard(upper=false, symbols=false) {
+    const rows = symbols ? ['1234567890', '!@#$%^&*()', '-_=+[]{}|', '~`\\:;\'"/?', '.,<>'] :
+      ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+    $('networkKeys').replaceChildren();
+    for (const row of [...rows.map(s=>[...(upper?s.toUpperCase():s)]),
+                       [symbols?'ABC':'#+=', ...(symbols?[]:[upper?'abc':'Shift']), 'Space', '⌫']]) {
+      const line = document.createElement('div');
+      for (const key of row) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = key;
+        btn.onclick = () => {
+          if (key==='Shift'||key==='abc') return keyboard(!upper);
+          if (key==='ABC'||key==='#+=') return keyboard(false,!symbols);
+          secret.value = key==='⌫' ? secret.value.slice(0,-1) :
+            (secret.value+(key==='Space'?' ':key)).slice(0,63);
+          secret.dispatchEvent(new Event('input'));
+        };
+        line.append(btn);
+      }
+      $('networkKeys').append(line);
+    }
+  }
+  secret.oninput = () => {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(()=>picker.close(),90000);
+  };
+  $('showNetworkSecret').onchange = e => secret.type = e.target.checked ? 'text' : 'password';
+  picker.onclose = () => { clearSecret(); $('networks').replaceChildren(); selected=null; };
+  $('closeNetwork').onclick = () => picker.close();
+  async function scanNetworks() {
+    clearSecret();
+    $('networkForm').hidden = true;
+    $('networkScan').disabled = true;
+    $('networks').replaceChildren();
+    $('networkMessage').textContent = 'Looking for Wi-Fi…';
+    try {
+      const {networks} = await clockRequest('scan',{});
+      if (!picker.open) return;
+      $('networkMessage').textContent = networks.length ? 'Choose a personal WPA2 or WPA3 network.' : 'No networks found. Try scanning again.';
+      for (const item of networks) {
+        const button = document.createElement('button');
+        button.className = 'sheet-btn';
+        button.textContent = item.name + '  ·  ' + (item.connected?'Connected':!item.supported?'Unsupported':item.strength+'%');
+        button.disabled = item.connected || !item.supported;
+        button.onclick = () => {
+          selected = item.id;
+          $('networkMessage').textContent = item.name;
+          $('networks').replaceChildren();
+          $('networkForm').hidden = false;
+          keyboard();
+          secret.focus();
+        };
+        $('networks').append(button);
+      }
+    } catch (_) { $('networkMessage').textContent = 'Couldn’t scan. Check that Wi-Fi is on and try again.'; }
+    finally { $('networkScan').disabled = false; }
+  }
+  $('openNetwork').hidden = !onKiosk;
+  $('openNetwork').onclick = () => { picker.showModal(); scanNetworks(); };
+  $('networkScan').onclick = scanNetworks;
+  $('networkForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!selected || $('networkJoin').disabled) return;
+    if (secret.value.length < 8) {
+      $('networkMessage').textContent = 'Enter at least 8 characters.';
+      return;
+    }
+    const request = clockRequest('join',{id:selected,password:secret.value});
+    clearSecret();
+    $('networkForm').hidden = true;
+    $('networkJoin').disabled = $('networkScan').disabled = true;
+    $('networkMessage').textContent = 'Joining Wi-Fi…';
+    try {
+      await request;
+      $('networkMessage').textContent = 'Connected. Checking weather settings…';
+      checkNetwork();
+    } catch (_) {
+      $('networkMessage').textContent = 'Couldn’t join. Check the password or scan again.';
+      $('networkForm').hidden = false;
+    } finally { $('networkJoin').disabled = $('networkScan').disabled = false; }
+  };
+
+  async function checkNetwork(force=false) {
+    if (!onKiosk) return;
+    if (checking) {
+      if (force) setTimeout(()=>checkNetwork(true),500);
+      return;
+    }
+    checking = true;
+    const before = weatherGeneration;
+    try {
+      const data = await clockRequest('network',{});
+      if (before !== weatherGeneration) return;
+      const changed = profile !== data.network || automatic !== data.automatic;
+      automatic = data.automatic;
+      $('autoCity').checked = automatic;
+      if (changed || force) {
+        profile = data.network;
+        weatherGeneration++;
+        area = report = null;
+        cityLabel = '';
+        retryAt = 0;
+        paintSky(new Date());
+        await shareForecast();
+        if (!profile) {
+          $('weatherStatus').textContent = 'Waiting for a network…';
+          return;
+        }
+        const saved = JSON.parse(localStorage.getItem(profileKey()) || 'null');
+        if (validArea(saved)) {
+          area = saved;
+          return refreshWeather();
+        }
+        $('weatherStatus').textContent = 'Off';
+      }
+      if (!profile || area || !automatic || Date.now()<retryAt) return;
+      const version = ++weatherGeneration;
+      retryAt = Date.now()+60000;
+      $('weatherStatus').textContent = 'Estimating your city…';
+      try {
+        const city = await clockRequest('city',{network:profile});
+        if (version !== weatherGeneration) return;
+        if (!validArea(city.area)) throw Error();
+        setArea(city.area, true);
+      } catch (_) {
+        if (version===weatherGeneration) $('weatherStatus').textContent = 'City unavailable. Retrying in a minute, or enter a ZIP.';
+      }
+    } catch (_) {
+      $('weatherStatus').textContent = 'Waiting for Bobby…';
+    } finally { checking=false; }
+  }
+  async function toggleCity(enabled,forget=false) {
+    weatherGeneration++;
+    try {
+      await clockRequest('automatic',{enabled});
+      if (forget || enabled) localStorage.removeItem(profileKey());
+      if (forget) {
+        for (const key of Object.keys(localStorage)) if (key===areaKey || key.startsWith(areaKey+':')) localStorage.removeItem(key);
+      }
+      await checkNetwork(true);
+    } catch (_) {
+      $('autoCity').checked = automatic;
+      $('weatherStatus').textContent = 'Couldn’t change settings. Try again.';
+    }
+  }
+  $('autoCity').onchange = e => toggleCity(e.target.checked);
+
   $('weatherWifi').onclick = async () => {
     const version = ++weatherGeneration;
     $('weatherWifi').disabled = true;
@@ -4121,9 +4286,15 @@
     const c = report?.current;
     const forecast = c ? {temp:c.temperature_2m, wind:c.wind_speed_10m,
       rain:c.precipitation_probability, condition:skyCondition(c.weather_code)[0]} : null;
-    clockRequest('forecast', {forecast}).catch(()=>{});
+    return clockRequest('forecast', {forecast, network:profile}).catch(()=>{ retryWeather(); });
+  }
+  let retryTimer;
+  function retryWeather() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(refreshWeather,60000);
   }
   async function refreshWeather() {
+    clearTimeout(retryTimer);
     if (!area) return;
     const version = ++weatherGeneration;
     try {
@@ -4134,24 +4305,30 @@
       if (version !== weatherGeneration) return;
       if (!Number.isFinite(data.current?.temperature_2m) || !Number.isInteger(data.current.weather_code)) throw Error();
       report = data;
-      $('weatherStatus').textContent = 'On · Updated ' + new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+      $('weatherStatus').textContent = (cityLabel || 'On') + ' · Updated ' + new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
     } catch (_) {
       if (version !== weatherGeneration) return;
       report = null;
-      $('weatherStatus').textContent = 'Weather unavailable. Trying again in 15 minutes.';
+      $('weatherStatus').textContent = 'Weather unavailable. Trying again in a minute.';
+      retryWeather();
     }
     shareForecast();
     paintSky(new Date());
   }
 
-  function setArea(coords) {
+  function setArea(coords, estimate=false) {
+    if (onKiosk && !profile) { $('weatherStatus').textContent='Connect to Wi-Fi first.'; return; }
+    cityLabel = estimate && coords.label ? coords.label + ' (estimated)' : '';
     weatherGeneration++;
     area = validArea(coords) ? {
       latitude: Math.round(coords.latitude*10)/10, longitude: Math.round(coords.longitude*10)/10
     } : null;
     try {
-      if (area) localStorage.setItem(areaKey, JSON.stringify(area));
-      else localStorage.removeItem(areaKey);
+      if (!estimate) {
+        const key = onKiosk ? profileKey() : areaKey;
+        if (area) localStorage.setItem(key, JSON.stringify(area));
+        else localStorage.removeItem(key);
+      }
     } catch (_) {}
     report = null;
     shareForecast();
@@ -4161,7 +4338,7 @@
     refreshWeather();
   }
 
-  $('weatherForget').onclick = () => setArea(null);
+  $('weatherForget').onclick = () => onKiosk ? toggleCity(false,true) : setArea(null);
   $('weatherLocate').onclick = () => {
     const version = ++weatherGeneration;
     const fail = () => {
@@ -4198,7 +4375,8 @@
       if (version === weatherGeneration) $('weatherStatus').textContent = 'Could not look up that ZIP. Try again.';
     }
   };
-  refreshWeather();
+  if (onKiosk) { checkNetwork(); setInterval(checkNetwork, 10000); }
+  else refreshWeather();
   setInterval(refreshWeather, 15*60*1000);
 
   const clockTickListeners = new Set();
@@ -5543,6 +5721,7 @@
                 window.location.reload();
                 return;
               }
+              if (loadedHudVersion && onKiosk) checkNetwork(true);
               loadedHudVersion = d.hudVersion;
             }
             if (d.wakeWord) {

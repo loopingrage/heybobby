@@ -104,12 +104,22 @@ def posted(place, now):
         return unknown
 
 
+def is_weather(query):
+    return re.search(r"\b(weather|forecast|temperature|raining|umbrella|jacket|will it rain|how cold|how hot)\b", words(query))
+
+
 class LocalAnswers:
     def __init__(self, path=DIRECTORY):
         self.path = path
         self.weather = None
+        self.weather_network = None
 
-    def forecast(self, data):
+    def weather_status(self):
+        if not self.weather:
+            return "unavailable"
+        return "ready" if time.monotonic() - self.weather[0] <= 1200 else "stale"
+
+    def forecast(self, data, network_id=None):
         if data is None:
             self.weather = None
             return
@@ -117,17 +127,25 @@ class LocalAnswers:
         if not (-150 < temp < 160 and 0 <= wind < 300 and 0 <= rain <= 100):
             raise ValueError("Invalid forecast")
         label = data["condition"]
-        if not re.fullmatch("[a-zA-Z ]{1,24}", label):
+        if label not in ("Clear", "Mostly clear", "Partly cloudy", "Overcast", "Fog", "Snow", "Thunderstorms", "Drizzle", "Rain"):
             raise ValueError("Invalid weather")
+        self.weather_network = network_id
         self.weather = (time.monotonic(), round(temp), round(wind), round(rain), label)
 
     def answer(self, text, context=None, now=None):
         query = words(text)
         now = now or dt.datetime.now()
-        if re.search(r"\b(weather|forecast|temperature|raining|umbrella|jacket|will it rain|how cold|how hot)\b", query):
+        if is_weather(query):
             if re.search(r"\b(tomorrow|tonight|later|evening|weekend|next|yesterday)\b", query):
                 return "I only have current weather for our area.", None
             report = self.weather
+            if report and self.weather_network is not None:
+                from bobby_network import network
+                try:
+                    if network() != self.weather_network:
+                        report = None
+                except (OSError, subprocess.SubprocessError):
+                    report = None
             if not report or time.monotonic() - report[0] > 1200:
                 return "I don't have fresh weather. Check Clock weather in Settings.", None
             _, temp, wind, rain, label = report

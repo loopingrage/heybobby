@@ -32,6 +32,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🔎 **Pokémon scanner** | Look up 1,025 species by name or Pokédex number. Compare stats, switch to shiny artwork, explore evolution families and star favorites. |
 | 🧠 **Teach Bobby** | Choose among illustrated matches when speech gets fuzzy. Save a nickname or sound-alike on the device, try it again and forget it whenever you like. |
 | 🎨 **Pixel postcards** | Find the hidden 8 × 8 drawing board, pass a mystery picture to a friend and see each row turn into binary as you draw. |
+| 🧳 **Travel Wi-Fi** | Join a personal Wi-Fi network on the Pi touchscreen. Let weather follow the network or set a ZIP for each stop. |
 | ⚙️ **Personal settings** | Switch on a low-glare night display, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
 
 <p align="center">
@@ -41,6 +42,10 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 </p>
 
 *One clock, three skies. These previews use sample weather.* The landscape follows local time offline. In **Settings → Clock weather**, choose **Use my area** or enter a nearby US ZIP. [Open-Meteo](https://open-meteo.com/) receives the ZIP you look up and rounded coordinates for forecast requests. Only the rounded area is saved on the device. **Turn off** clears it.
+
+**Taking Bobby along?** Install Auto-start in Mission Control before leaving. On the Pi, open **Settings → Wi-Fi networks**, pick a WPA2 or WPA3 personal network and enter the password on the touchscreen. NetworkManager saves successful connections. The picker skips the family log. Hotel login pages, hidden networks and enterprise sign-ins need the desktop.
+
+Enable **Settings → Clock weather → Automatic city** to estimate the city at startup and when the network profile changes. [ipwho.is](https://ipwhois.io/documentation) sees the public IP. Open-Meteo gets coordinates rounded to a tenth of a degree. A VPN or ISP can put you in the wrong city. Enter a ZIP to override the estimate for this network. **Turn off** disables automatic lookup and clears saved areas. Weather follows the trip independently of the system time zone, alarms and saved places.
 
 ### On the laptop in Mission Control
 

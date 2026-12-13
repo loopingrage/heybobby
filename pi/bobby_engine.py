@@ -6,7 +6,7 @@ import json
 import os
 import re
 import shutil
-from bobby_local import LocalAnswers
+from bobby_local import LocalAnswers, is_weather
 import subprocess
 import threading
 import time
@@ -1765,7 +1765,10 @@ class BobbyAssistant:
                 if turn.cancel.is_set() or self.turn is not turn:
                     return
                 if entry.get("private") or speech_provider() == "local":
+                    self.on_state_change("SPEAKING", "private" if entry.get("private") else "")
                     done = self._speak_local(entry["spoken"], turn)
+                    if self.turn is turn and not turn.cancel.is_set() and not self.muted:
+                        self.on_state_change("IDLE", self._idle_prompt())
                 else:
                     done = self.speak_elevenlabs(entry["spoken"], owner=turn)
                 if turn.cancel.is_set():
@@ -1828,8 +1831,16 @@ class BobbyAssistant:
                 result = (school, None) if school else local.answer(user_text, context or None)
                 if result:
                     spoken, resume = result
-                    self._deliver(dict(private=True, spoken=spoken, resume=resume,
-                                       mode="explore" if resume else "complete"), turn)
+                    if not school and is_weather(user_text):
+                        entry = dict(entry_num=self._entry_num, prompt="Weather", spoken=spoken,
+                                     summary_title="Local weather", category="WEATHER", bullets=[],
+                                     timestamp=time.strftime("%I:%M %p").lstrip("0"), mode="complete", action=None)
+                        self._entry_num += 1
+                        self.on_response(entry)
+                    else:
+                        entry = dict(private=True, spoken=spoken, resume=resume,
+                                     mode="explore" if resume else "complete")
+                    self._deliver(entry, turn)
                     return None
             if context:
                 return None

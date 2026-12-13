@@ -171,6 +171,7 @@ class BobbyAppRuntime:
             "muted": self.assistant.muted,
             "wakeWord": self.assistant.display_wake,
             "speechProvider": speech_provider(),
+            "weatherStatus": self.assistant.local_answers.weather_status(),
             "model": self.assistant.gemini_model,
             "qaMode": bool(self.assistant.qa_mode),
             "hudVersion": self._hud_version(),
@@ -639,7 +640,7 @@ class HudRequestHandler(BaseHTTPRequestHandler):
             from bobby_school import handle
             return handle(self, body, PORT, RUNTIME.assistant.qa_mode)
 
-        if req_path in ("/api/clock/forecast", "/api/clock/wifi"):
+        if req_path.startswith("/api/clock/"):
             if (self.client_address[0] not in ("127.0.0.1", "::1") or RUNTIME.assistant.qa_mode
                     or self.headers.get("Host") != f"localhost:{PORT}"
                     or self.headers.get("Origin") != f"http://localhost:{PORT}" or not isinstance(body, dict)):
@@ -650,7 +651,12 @@ class HudRequestHandler(BaseHTTPRequestHandler):
                     if body.get("consent") is not True:
                         return self._send_json({"ok": False}, 400)
                     return self._send_json({"area": wifi_area()})
-                RUNTIME.assistant.local_answers.forecast(body["forecast"])
+                import bobby_network
+                if req_path != "/api/clock/forecast":
+                    return self._send_json(bobby_network.handle(req_path.split("/")[-1], body))
+                if body["forecast"] and (not body.get("network") or body["network"] != bobby_network.network()):
+                    return self._send_json({"ok": False}, 409)
+                RUNTIME.assistant.local_answers.forecast(body["forecast"], body.get("network"))
                 return self._send_json({"ok": True})
             except Exception:
                 return self._send_json({"ok": False}, 503)

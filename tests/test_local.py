@@ -77,3 +77,50 @@ class LocalTests(unittest.TestCase):
         a.ask_gemini.assert_not_called()
         a.on_response.assert_not_called()
         self.assertTrue(a._deliver.call_args.args[0]["private"])
+
+    def test_weather_voice_and_network_switch(self):
+        from test_turns import assistant
+        a = assistant()
+        a.local_answers = self.local
+        with self.assertRaises(ValueError):
+            self.local.forecast(dict(temp=70,wind=4,rain=1,condition="private text"))
+        self.local.forecast(dict(temp=70,wind=4,rain=1,condition="Clear"),"one")
+        with patch("bobby_network.network",return_value="one"), patch("bobby_engine.speech_provider",return_value="deepgram"):
+            a._handle_prompt("what's the weather at private address?")
+            self.assertTrue(a.turn.cancel.wait(2))
+            self.assertIn("70 degrees",a.speak_elevenlabs.call_args.args[0])
+            self.assertNotIn("private address",str(a.on_response.call_args))
+        with patch("bobby_network.network",return_value="two"):
+            self.assertNotIn("70",self.local.answer("weather")[0])
+
+    def test_private_speech_finishes(self):
+        from test_turns import assistant
+        a = assistant()
+        a.display_wake = "Hey Bobby"
+        a._speak_local = Mock(return_value=True)
+        a._deliver(dict(private=True,spoken="secret",mode="complete"),a.turn)
+        self.assertTrue(a.turn.cancel.wait(2))
+        self.assertEqual([c.args[0] for c in a.on_state_change.call_args_list],["SPEAKING","IDLE"])
+        self.assertNotIn("secret",str(a.on_state_change.call_args_list))
+        a.speak_elevenlabs.assert_not_called()
+
+    def test_ip_consent_and_roaming(self):
+        import bobby_network as net
+        with patch.object(net,"AUTO",self.path.parent / "consent"), patch.object(net,"network",return_value="one") as network, patch.object(net,"city_area") as city:
+            with self.assertRaises(ValueError):
+                net.handle("city",{"network":"one"})
+            city.assert_not_called()
+            net.handle("automatic",{"enabled":True})
+            network.side_effect = ["one","two"]
+            with self.assertRaises(ValueError):
+                net.handle("city",{"network":"one"})
+            net.handle("automatic",{"enabled":False})
+            self.assertFalse(net.AUTO.exists())
+
+    def test_password_not_in_argv(self):
+        import bobby_network as net
+        with patch.object(net.subprocess,"run") as run:
+            run.return_value.stdout = b'{"ok":true}'
+            net.handle("join",dict(id="fake",password="test password"))
+            self.assertNotIn("test password",str(run.call_args.args))
+            self.assertIn(b"test password",run.call_args.kwargs["input"])

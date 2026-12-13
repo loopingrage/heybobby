@@ -4,6 +4,61 @@ const express = require('express');
 const { chromium } = require('playwright');
 const { once } = require('node:events');
 
+async function checkTravel(browser, port) {
+  const page = await browser.newPage({viewport:{width:1024,height:600},reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  let network = 'home', automatic = true, joined = false;
+  const log = [], forecasts = [];
+  await page.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const reply = json => route.fulfill({json});
+    if (url.hostname==='api.open-meteo.com') return reply({
+      current:{temperature_2m:url.searchParams.get('latitude')==='33.7'?48:65,
+        wind_speed_10m:3,precipitation_probability:20,weather_code:0}
+    });
+    if (url.origin!=='http://localhost:8080') return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue({url:'http://127.0.0.1:'+port+'/device'+url.pathname});
+    const body = req.postDataJSON()||{};
+    switch (url.pathname.split('/').pop()) {
+      case 'activity': log.push(body); break;
+      case 'network': return reply({network,automatic});
+      case 'automatic': automatic=body.enabled; break;
+      case 'city': return reply({area:{latitude:network==='home'?37.7:33.7,longitude:-84.4}});
+      case 'forecast': forecasts.push(body); break;
+      case 'scan': return reply({networks:[{id:'test',name:'Family <b>Wi-Fi</b>',supported:true,strength:89}]});
+      case 'join':
+        joined = body.password==='test1234' && body.id==='test';
+        network='away';
+        break;
+    }
+    return reply({ok:true});
+  });
+  await page.goto('http://localhost:8080/');
+  await page.getByText('65°F  Clear',{exact:true}).waitFor();
+  await page.click('#menuFab');
+  await page.click('#openNetwork');
+  await page.locator('#networks button').click();
+  assert.equal(await page.locator('#networkMessage b').count(),0);
+  const taps = log.length;
+  for (const key of 'test1234') await page.locator('#networkKeys').getByText(key,{exact:true}).click();
+  assert.equal(await page.inputValue('#networkSecret'),'test1234');
+  assert.ok(await page.locator('#networkKeys').evaluate(el=>el.getBoundingClientRect().bottom<=600));
+  await page.click('#networkJoin');
+  await page.getByText('48°F  Clear',{exact:true}).waitFor();
+  assert.ok(joined);
+  assert.equal(log.length,taps);
+  assert.equal(await page.inputValue('#networkSecret'),'');
+  assert.ok(forecasts.some(f=>f.network==='away' && f.forecast===null));
+  await page.click('#closeNetwork');
+  await page.click('#weatherSettings summary');
+  await page.click('#weatherForget');
+  await page.waitForFunction(()=>!document.getElementById('clockWeather').textContent);
+  assert.equal(automatic,false);
+  await page.close();
+  console.log('Kiosk Wi-Fi keyboard, private controls, city change and opt-out passed');
+}
+
 async function checkClock(browser, origin) {
   const page = await browser.newPage({viewport:{width:1024,height:600}, reducedMotion:'reduce'});
   page.setDefaultTimeout(5000);
@@ -285,6 +340,7 @@ async function checkAlarm(browser, port) {
   let browser;
   try {
     browser = await chromium.launch({ args:['--mute-audio'] });
+    await checkTravel(browser, server.address().port);
     await checkAlarm(browser, server.address().port);
     await checkClock(browser,'http://127.0.0.1:' + server.address().port);
     await check(browser,'http://127.0.0.1:' + server.address().port);
