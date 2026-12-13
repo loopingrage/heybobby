@@ -511,7 +511,7 @@
     $('muteSwitch').classList.toggle('on', !isMuted);
     $('ambientStatusText').textContent = isMuted
       ? 'MIC MUTED'
-      : `STANDBY • ${wakeWord.toUpperCase()}`;
+      : state==='MIC_OFFLINE' ? 'RECONNECTING MIC…' : `STANDBY • ${wakeWord.toUpperCase()}`;
 
     // Auto-duck active music/audio whenever Bobby is listening, thinking, or speaking!
     const voiceBusy = appState === 'LISTENING' || appState === 'THINKING' || appState === 'SPEAKING';
@@ -561,7 +561,7 @@
         $('listenText').textContent = subtitle || 'Speaking...';
         openOverlay('listen');
       }
-    } else if (appState === 'IDLE') {
+    } else if (appState === 'IDLE' || appState === 'MIC_OFFLINE') {
       if (prevState === 'SPEAKING' && $('summarySheet').classList.contains('active')) {
         scheduleAutoDismiss();
       } else if ($('listenStage').classList.contains('active')) {

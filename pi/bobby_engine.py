@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import select
 from bobby_local import LocalAnswers, is_weather
 import subprocess
 import threading
@@ -710,15 +711,30 @@ def pick_input_rate(device=None) -> int:
     return 16000
 
 
+class MicDisconnected(OSError):
+    pass
+
+
+def default_physical_mic():
+    # Never let an unplugged input turn into a speaker monitor or the QA sink.
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    name = subprocess.check_output(["pactl", "get-default-source"], env=env, timeout=2,
+                                   stderr=subprocess.DEVNULL, text=True).strip()
+    if not name.startswith("alsa_input.") or name.endswith(".monitor"):
+        raise MicDisconnected("Waiting for a physical input")
+    return name
+
+
 class PipeWireInputStream:
-    """Drop-in replacement for sd.InputStream when BOBBY_QA_MODE=1, reading 16kHz mono int16 PCM
-    directly from PipeWire virtual null-sink `bobby_test_mic` via `pw-record -P stream.capture.sink=true`."""
+    """Bounded capture from a physical source or the isolated QA monitor."""
 
     def __init__(self, target="bobby_test_mic", samplerate=16000, blocksize=1280):
         self.target = target
         self.samplerate = samplerate
         self.blocksize = blocksize
         self.proc = None
+        self.monitor = target == "bobby_test_mic"
 
     def _spawn(self):
         if self.proc is not None and self.proc.poll() is None:
@@ -728,7 +744,7 @@ class PipeWireInputStream:
         self.proc = subprocess.Popen(
             [
                 "pw-record",
-                "-P", "stream.capture.sink=true",
+                "-P", "stream.capture.sink=true" if self.monitor else "node.dont-reconnect=true",
                 "--target", self.target,
                 "--format", "s16",
                 "--rate", str(self.samplerate),
@@ -752,30 +768,33 @@ class PipeWireInputStream:
         self._spawn()
 
     def stop(self):
-        if self.proc is not None:
-            try:
-                self.proc.terminate()
-                self.proc.wait(timeout=1.0)
-            except Exception:
-                try:
-                    self.proc.kill()
-                except Exception:
-                    pass
-            self.proc = None
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=1)
+        finally:
+            proc.stdout.close()
 
     def read(self, frames):
-        self._spawn()
+        if self.proc is None:
+            raise MicDisconnected("Capture stopped")
         need = frames * 2
         buf = bytearray()
+        deadline = time.monotonic() + 2 + frames / self.samplerate
         while len(buf) < need:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([self.proc.stdout], [], [], remaining)[0]:
+                raise MicDisconnected("Capture stalled")
             chunk = self.proc.stdout.read(need - len(buf))
             if not chunk:
-                break
+                raise MicDisconnected("Capture ended")
             buf.extend(chunk)
-        if len(buf) < need:
-            buf.extend(b"\x00" * (need - len(buf)))
-        arr = np.frombuffer(bytes(buf), dtype=np.int16).reshape(-1, 1)
-        return arr, False
+        return np.frombuffer(bytes(buf), dtype=np.int16).reshape(-1, 1), False
 
 
 def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None, cancel_event=None) -> bool:
@@ -1022,6 +1041,8 @@ class BobbyAssistant:
         self.user_birthday = os.getenv("BOBBY_USER_BIRTHDAY", "2015-12-28").strip() or "2015-12-28"
         self.age_filter = os.getenv("BOBBY_AGE_FILTER", "strict").strip().lower() or "strict"
         self.mic_device = self._parse_device(os.getenv("MIC_DEVICE", ""))
+        self.last_wake_frame = None
+        self.pipewire_mic = self.mic_device is None and bool(shutil.which("pw-record") and shutil.which("pactl"))
         self.speaker_device = self._parse_device(os.getenv("SPEAKER_DEVICE", ""))
         self.qa_mode = os.getenv("BOBBY_QA_MODE", "0").strip() in ("1", "true", "yes")
         if self.qa_mode:
@@ -1906,7 +1927,8 @@ class BobbyAssistant:
         return entry.get("action")
 
     def run_loop(self):
-        input_rate = TARGET_RATE if self.qa_mode else pick_input_rate(self.mic_device)
+        use_pipewire = self.qa_mode or getattr(self, "pipewire_mic", False)
+        input_rate = TARGET_RATE if use_pipewire else pick_input_rate(self.mic_device)
         read_size = max(1, int(round(CHUNK_SAMPLES * input_rate / TARGET_RATE)))
         print(
             f"[Bobby] Starting loop | mic_rate={input_rate}Hz | wake={self.display_wake} | model={self.gemini_model}"
@@ -1915,11 +1937,16 @@ class BobbyAssistant:
         )
         self.on_state_change("IDLE", self._idle_prompt())
 
+        recovering = False
         while self.running:
+            if self.muted:
+                time.sleep(.1)
+                continue
             try:
                 stream_ctx = (
-                    PipeWireInputStream(target="bobby_test_mic", samplerate=TARGET_RATE, blocksize=read_size)
-                    if self.qa_mode
+                    PipeWireInputStream(target="bobby_test_mic" if self.qa_mode else default_physical_mic(),
+                                        samplerate=TARGET_RATE, blocksize=read_size)
+                    if use_pipewire
                     else sd.InputStream(
                         samplerate=input_rate,
                         channels=1,
@@ -1990,13 +2017,22 @@ class BobbyAssistant:
                             if continuous:
                                 history.append(audio.copy())
                             pcm16 = resample_int16(audio.flatten(), input_rate, TARGET_RATE)
+                            if recovering:
+                                self._reset_wakeword()
                             if self.oww is not None:
                                 scores = self.oww.predict(pcm16)
+                                self.last_wake_frame = time.monotonic()
                                 score = float(scores.get(self.model_key, 0.0))
                                 if score >= self.wake_threshold and time.time() >= self._wake_cooldown_until:
                                     if self.qa_mode:
                                         print(f"[Bobby][QA] Wake triggered! key={self.model_key} score={score:.3f}", flush=True)
                                     triggered = True
+
+                            if recovering:
+                                recovering = False
+                                self.record("capture", status="reconnected")
+                                if not self.muted and not getattr(self, "_tts_speaking", False):
+                                    self.on_state_change("IDLE", self._idle_prompt())
 
                             # Bare "STOP" (no wake word needed) ONLY when an alarm or timer is actively ringing!
                             if not triggered and self._ringing:
@@ -2072,6 +2108,9 @@ class BobbyAssistant:
                                     "play_sleep_story", "stop_sleep_story", "dismiss_ring", "snooze_alarm",
                                 ):
                                     resume_media = False
+                            except MicDisconnected:
+                                self.turn.cancel.set()
+                                raise
                             except Exception as e:
                                 self.record("error", reason=type(e).__name__)
                                 print(f"[Bobby] Turn error: {e}", flush=True)
@@ -2086,6 +2125,14 @@ class BobbyAssistant:
                                     if not self.muted and not getattr(self, "_tts_speaking", False):
                                         self.on_state_change("IDLE", self._idle_prompt())
             except Exception as e:
-                print(f"[Bobby] Audio stream error: {e}", flush=True)
-                self.on_state_change("ERROR", f"Mic error: {e} — retrying in 4s...")
-                time.sleep(4)
+                if not self.running:
+                    break
+                if not recovering:
+                    print(f"[Bobby] Reopening microphone ({type(e).__name__})", flush=True)
+                    self.record("capture", status="disconnected", reason=type(e).__name__)
+                recovering = True
+                self.last_wake_frame = None
+                self._manual_trigger.clear()
+                if not self.muted and not getattr(self, "_tts_speaking", False):
+                    self.on_state_change("MIC_OFFLINE", "Reconnecting mic…")
+                time.sleep(1.5)

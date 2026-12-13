@@ -165,12 +165,14 @@ class BobbyAppRuntime:
         return "|".join(parts)
 
     def snapshot(self):
+        frame = self.assistant.last_wake_frame
         return {
             "state": self.state,
             "subtitle": self.subtitle,
             "muted": self.assistant.muted,
             "wakeWord": self.assistant.display_wake,
             "speechProvider": speech_provider(),
+            "wakeFrameAgeMs": round(1000 * (time.monotonic()-frame)) if frame is not None else None,
             "weatherStatus": self.assistant.local_answers.weather_status(),
             "model": self.assistant.gemini_model,
             "qaMode": bool(self.assistant.qa_mode),

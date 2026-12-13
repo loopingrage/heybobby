@@ -211,6 +211,8 @@ Our desk setup uses a Raspberry Pi 4 Model B, 5 V / 3 A USB-C supply, a 7-inch 1
 4. **Teach the wake word.** Upload the included [hey_bobby.onnx](hey_bobby.onnx) in the wake-word step. Test Gemini and speaker playback before launching. These hardware checks can play out loud.
 5. **Launch.** Sync and launch in the build guide. Chromium opens [the local Pi display](http://localhost:8080/) on the Pi. Autostart is optional.
 
+**Unplugged the USB mic?** With the default Pi configuration, the clock shows “Reconnecting mic” if audio stops arriving. Plug the mic back in and wait for standby before saying “Hey Bobby.” Bobby reopens the physical PipeWire input and clears the wake detector’s old audio. The status endpoint reports `wakeFrameAgeMs` for diagnostics. Explicit PortAudio device overrides use the legacy capture path.
+
 **Lost the kiosk?** Double-click **Open Bobby** on the Pi desktop or run `~/bobby/open-bobby.sh`. **No sound?** Check **Mute Pi** and the HDMI output. Our USB microphone also advertises a headphone jack, which can happily play the entire reply into thin air. **Mic off?** Enable it separately in Settings. Speaker mute silences future alarms too.
 
 ## What gets saved
