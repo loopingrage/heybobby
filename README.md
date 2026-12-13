@@ -10,7 +10,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 
 *Try it yourself. Tap the little house with the flag. Each row of the drawing is one byte. How many bytes does the heart need?*
 
-[Features](#features-at-a-glance) · [Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Set up Google Home](#lights-out-from-under-the-covers) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
+[Features](#features-at-a-glance) · [Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Home Automation](#home-automation) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
 
 ## Features at a glance
 
@@ -20,7 +20,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | --- | --- |
 | 🎙️ **Hands-free conversation** | Say “Hey Bobby” or tap the mic. Answer a question, pick “number two” or ask a follow-up without repeating the wake word. A soft cue and a shrinking indicator tell you when Bobby is listening. |
 | 🗣️ **Voice and touch together** | Start by voice and finish with a tap. Browse quietly by touch. Interrupt a spoken reply, mute the speakers or pause microphone listening independently. |
-| 🛏️ **Lights out** | Turn off the bedroom lights from bed or start a 12-hour thermostat fan timer. Parents choose which devices respond. |
+| 💡 **[Home Automation](#home-automation)** | Say “Hey Bobby, turn off the lights” from under the covers or start a 12-hour thermostat fan timer. In Mission Control, parents choose which Google Home devices Bobby can use. |
 | 🌤️ **Lookout clock** | Watch the sun cross the lake and the stars come out. Turn on local weather for a tiny temperature reading, real sunrise and sunset times, clouds, fog, rain and snow. |
 | 📚 **School calendar** | [Sync approved desktop calendars](docs/project-review/school.md), check off work locally and ask what’s due tomorrow. |
 | 🍦 **Around town** | [Find a saved place](docs/project-review/location.md), ask “Is it open?” or check the weather before leaving. |
@@ -178,35 +178,6 @@ Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayqua
 
 Once installed, the Pi runs independently of the laptop. Keep the kiosk open for scheduled alarms. The browser checks the clock, so the Python process can be healthy while the alarm display is closed.
 
-## Lights out from under the covers
-
-You’re tucked in. The reading lamp is still on. The switch is all the way across the room. This is the moment a voice assistant earns its spot on the nightstand.
-
-**“Hey Bobby, turn off the lights.”** Bobby knows which lights you mean because a parent picked them in [Mission Control → Google Home](http://localhost:4321/home.html). Once you save, close the laptop. The Pi talks directly to Google Home over the internet.
-
-| Say “Hey Bobby…” | What happens |
-| --- | --- |
-| “Turn on the lights.” | Only the approved lights in the child’s room turn on. |
-| “Turn off the kitchen lights.” | Bobby looks for lights explicitly approved in the kitchen. Other rooms stay as they were. |
-| “Turn on the fan.” | The selected thermostat starts a 12-hour fan timer. Temperature and HVAC mode stay unchanged. |
-| “Turn off the fan.” | Bobby cancels the timer. Heating or cooling can still run the fan. |
-
-### Give Bobby the keys to one room
-
-1. Once the [Pi is running](#build-the-real-thing), open **Google Home** on the laptop. The [parent guide](docs/project-review/lights.md) walks you through Home Premium Advanced, the Google Cloud project, OAuth sign-in and Pi pairing.
-2. Pick a home and the child’s room. New households start with every device unchecked. Select individual lights and up to one supported thermostat fan. The beta allows twelve devices total.
-3. Review **Outside this room** separately. In the example below, Bobby can run the hall fan while the hall light stays off-limits.
-4. Click **Save to Pi**. Bobby checks the connection without switching anything. Each save replaces the previous permissions. Use **Manage access** to remove Pi controls.
-
-<details>
-<summary>See the permission picker with a fictional home</summary>
-
-![A parent has allowed the bedroom reading lamp and hall thermostat fan, leaving the hall overhead light unchecked.](docs/tour/home-permissions.png)
-
-</details>
-
-**Why say “Hey Bobby” again?** For device commands, Bobby requires a fresh wake word. A follow-up answer, a model suggestion or a silent QA run can’t flip a switch. Anyone within earshot can use the wake word. If a device moves rooms, Bobby refuses the old assignment until a parent reviews it.
-
 ## Give Bobby a new trick
 
 Open **Studio** and try this prompt.
@@ -245,6 +216,58 @@ Our desk setup uses a Raspberry Pi 4 Model B, 5 V / 3 A USB-C supply, a 7-inch 1
 **Unplugged the USB mic?** With the default Pi configuration, the clock shows “Reconnecting mic” if audio stops arriving. Plug the mic back in and wait for standby before saying “Hey Bobby.” Bobby reopens the physical PipeWire input and clears the wake detector’s old audio. The status endpoint reports `wakeFrameAgeMs` for diagnostics. Explicit PortAudio device overrides use the legacy capture path.
 
 **Lost the kiosk?** Double-click **Open Bobby** on the Pi desktop or run `~/bobby/open-bobby.sh`. **No sound?** Check **Mute Pi** and the HDMI output. Our USB microphone also advertises a headphone jack, which can happily play the entire reply into thin air. **Mic off?** Enable it separately in Settings. Speaker mute silences future alarms too.
+
+## Home Automation
+
+You’re tucked in. The reading lamp is still on. The switch is all the way across the room. This is the moment a voice assistant earns its spot on the nightstand.
+
+**“Hey Bobby, turn off the lights.”** Bobby knows which lights you mean because a parent picked them in [Mission Control → Google Home](http://localhost:4321/home.html). Once you save, close the laptop. The Pi talks directly to Google Home over the internet.
+
+**Google Home is the only home automation system this repo supports today.** The Bobby Dex controls approved lights by room and can run the fan on one thermostat.
+
+| Say “Hey Bobby…” | What happens |
+| --- | --- |
+| “Turn on the lights.” | Only the approved lights in the child’s room turn on. |
+| “Turn off the kitchen lights.” | Bobby looks for lights explicitly approved in the kitchen. Other rooms stay as they were. |
+| “Turn on the fan.” | The selected thermostat starts a 12-hour fan timer. Temperature and HVAC mode stay unchanged. |
+| “Turn off the fan.” | Bobby cancels the timer. Heating or cooling can still run the fan. |
+
+### Give Bobby the keys to one room
+
+1. Once the [Pi is running](#build-the-real-thing), open **Google Home** on the laptop. The [parent guide](docs/project-review/lights.md) walks you through Home Premium Advanced, the Google Cloud project, OAuth sign-in and Pi pairing.
+2. Pick a home and the child’s room. New households start with every device unchecked. Select individual lights and up to one supported thermostat fan. The beta allows twelve devices total.
+3. Review **Outside this room** separately. In the example below, Bobby can run the hall fan while the hall light stays off-limits.
+4. Click **Save to Pi**. Bobby checks the connection without switching anything. Each save replaces the previous permissions. Use **Manage access** to remove Pi controls.
+
+<details>
+<summary>See the permission picker with a fictional home</summary>
+
+![A parent has allowed the bedroom reading lamp and hall thermostat fan, leaving the hall overhead light unchecked.](docs/tour/home-permissions.png)
+
+</details>
+
+**Why say “Hey Bobby” again?** For device commands, Bobby requires a fresh wake word. A follow-up answer, a model suggestion or a silent QA run can’t flip a switch. Anyone within earshot can use the wake word. If a device moves rooms, Bobby refuses the old assignment until a parent reviews it.
+
+### What would you make your room do?
+
+These are project ideas to build together. Start with a pretend lamp on the simulator screen. Give it an on switch, an off switch and a way to tell Bobby it’s offline.
+
+| Project | First experiment | Take it further |
+| --- | --- | --- |
+| 📚 **Reading fort** | Teach Bobby “reading time” and have the pretend lamp come on when you start a chapter. | Add a 20-minute timer. Can you give the reader a gentle heads-up and a chance to ask for five more minutes? |
+| 🚀 **Mission to Mars** | Draw a spaceship window in the pixel studio. Pick a color for launch, orbit and landing. | Add support for a color bulb and make the room match each stage of the story. |
+| 🌱 **Plant detective** | Guess which corner of the room gets the most sunlight. Record your guesses for a week. | Connect a light sensor and ask Bobby to graph the readings. Did the sunniest spot change after lunch? |
+
+Try this together before connecting a real lamp. Put two pretend lamps in different rooms and give them the same name. Can you prove that “turn off the lights” leaves the other room alone?
+
+### Connect another home automation system
+
+Want to try Home Assistant, a Philips Hue Bridge or a Lutron Caséta hub? Start with one lamp and one command. The current controller speaks Google’s API, so a new integration needs code on both the laptop and the Pi.
+
+1. **Discover the lamp.** In [Mission Control’s Home setup](home.mjs), look at `summarized()` and `roomPermissions()`. Map the new system’s rooms and devices into the picker. Let a parent choose the lamp and save its ID in private configuration. Keep new devices unchecked.
+2. **Reuse the voice command.** Follow `home_action()` in the [voice engine](pi/bobby_engine.py). It already turns “turn off the lights” into `lights-off`. Keep that small vocabulary and the fresh wake-word check.
+3. **Teach the Pi to speak to the hub.** Use [the controller](home/controller.py) as a guide. Route the action to the selected provider, verify the saved lamp still belongs to the approved room, send one off command and read back the state. Keep credentials in the [Pi service](home/install.py) so the laptop can sleep.
+4. **Try to fool it.** Extend the [simulated device tests](tests/test_home.py). Move the lamp to another room, unplug the pretend hub or have it report that the lamp is still on. Bobby should never claim success in those cases.
 
 ## What gets saved
 
