@@ -16,7 +16,7 @@ const {chromium}=require('playwright');
     const lamp={name:'Reading lamp',id:'d1',room:'Bedroom'};
     const mock={
       status:{registered:false,callback:'http://127.0.0.1:8989/oauth/callback'},
-      unlock:{session:'fake'},connect:{ok:true},homes:{homes:[{id:'demo',name:'Demo home'}]},
+      unlock:{session:'fake'},connect:{ok:true},homes:{homes:[{id:'other',name:'Other home'},{id:'demo',name:'Demo home'}]},
       devices:{lights:[lamp],climate:[{name:'Hall thermostat'}]},
       bind:{binding:{structureId:'demo',devices:[{displayName:lamp.name,id:lamp.id}]}},
       power:{ok:true},states:{states:[{name:lamp.name,traits:{OnOff:{states:{onOff:true}}}}]},lock:{ok:true}
@@ -25,6 +25,8 @@ const {chromium}=require('playwright');
       const message=r.request().postDataJSON();
       requests.push(message.op);
       if (message.op==='homes' && requests.filter(op=>op==='homes').length===1)
+        return r.fulfill({status:403,json:{code:'HOME_ADVANCED_REQUIRED',error:'Advanced required.'}});
+      if(message.op==='devices' && message.structureId==='other')
         return r.fulfill({status:403,json:{code:'HOME_ADVANCED_REQUIRED',error:'Advanced required.'}});
       return r.fulfill({json:mock[message.op]});
     });
@@ -38,6 +40,17 @@ const {chromium}=require('playwright');
     await page.waitForSelector('#membershipHelp');
     assert.equal(await page.isVisible('#controls'),false);
     await page.click('#retryHomes');
+    await page.waitForSelector('#devices input');
+    assert.equal(await page.inputValue('#homes'),'demo');
+    assert(!requests.includes('bind'));
+    await page.selectOption('#homes','other');
+    await page.getByText(/Choose another home above/).waitFor();
+    assert(await page.isVisible('#homes'));
+    await page.click('#retryHomes');
+    await page.getByText(/Choose another home above/).waitFor();
+    assert.equal(await page.inputValue('#homes'),'other');
+    assert.equal(await page.locator('#devices input').count(),0);
+    await page.selectOption('#homes','demo');
     await page.check('#devices input');
     assert.equal(await page.isVisible('#membershipHelp'),false);
     assert.equal(requests.filter(op=>op==='connect').length,1);
