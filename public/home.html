@@ -11,7 +11,7 @@
 <main>
 <div class="intro">
 <div><small>HOME CONNECTIONS</small><h1>Google Home</h1>
-<p>Connect your home from this laptop. Pick the lights that belong to one bedroom and check what your thermostat reports.</p></div>
+<p>Connect your home from this laptop. Choose the child’s room and give Bobby access to individual lights and a thermostat fan.</p></div>
 <svg viewBox="0 0 320 160" aria-hidden="true">
 <defs><radialGradient id="glow"><stop stop-color="#ffbe7b" stop-opacity=".28"/><stop offset="1" stop-color="#ffbe7b" stop-opacity="0"/></radialGradient></defs>
 <circle cx="186" cy="85" r="82" fill="url(#glow)"/>
@@ -24,7 +24,7 @@
 <g fill="#e5fafa"><circle cx="28" cy="72" r="2"/><circle cx="135" cy="17" r="2"/><circle cx="227" cy="25" r="1.5"/><circle cx="304" cy="61" r="2"/></g></svg></div>
 <div class="layout"><nav aria-label="Setup steps"><small>SETUP GUIDE</small>
 <div id="steps"></div><p id="progress"></p><progress max="5" value="0"></progress>
-<p class="aside">Google credentials stay on this laptop. The Pi and mini apps can’t use these parent controls.</p>
+<p class="aside">Mission Control sets up the Pi. Once installed, voice controls work with the laptop closed. Internet access is required.</p>
 </nav>
 <section>
 <article>
@@ -65,12 +65,12 @@
 <form id="unlock"><label for="password">Local passphrase · 8 or more characters</label><input id="password" type="password" required minlength="8" maxlength="256" autocomplete="off"><button class="primary">Unlock</button></form>
 <div id="credentials" hidden>
 <label for="json">Web application JSON from Google</label><input id="json" type="file" accept=".json,application/json">
-<p id="clientNote">This private file stays on the parent computer. Never paste its contents in chat or commit it to Git.</p>
+<p id="clientNote">The Pi receives a protected copy of the Google credentials only when you install voice controls. Never paste its contents in chat or commit it to Git.</p>
 <button id="connect" class="primary">Sign in with Google ↗</button>
 </div>
 </article>
 <article hidden>
-<small>05 &nbsp; / &nbsp; DEVICE REVIEW</small><h2>Choose bedroom lights</h2>
+<small>05 &nbsp; / &nbsp; DEVICE REVIEW</small><h2>Choose device access</h2>
 <p id="locked">Unlock your parent controls in step 4 to fetch homes and devices.</p>
 <div id="membershipHelp" hidden>
 <small>GOOGLE SIGN-IN SAVED</small>
@@ -84,16 +84,34 @@
 </div>
 <button id="retryHomes" class="primary" hidden>Check access again</button>
 <div id="controls" hidden>
-<label for="homes">Google Home</label><select id="homes"></select>
-<div id="devices"></div><button id="bind" class="primary" disabled>Save bedroom lights</button>
-<div id="power" hidden><h3>Parent test</h3><p id="saved"></p>
+<div class="room-pickers">
+<div><label for="homes">Google Home</label><select id="homes"></select></div>
+<div><label for="room">Which room is the child’s?</label><select id="room"></select></div>
+</div>
+<div id="permissions" hidden>
+<div class="zone"><h3 id="insideTitle">In this room</h3><span id="insideCount"></span></div>
+<p>“Turn off the lights” controls only the lights you allow here.</p>
+<div id="devices"></div>
+<div class="zone"><h3>Outside this room</h3><span id="outsideCount"></span></div>
+<p>Grant access individually. Outside lights require a room name. Choose one thermostat anywhere for “turn on the fan.”</p>
+<div id="outside"></div>
+<div class="review">
+<strong id="reviewCount"></strong>
+<p id="voiceStatus" role="status"></p>
+<button id="installVoice" class="primary">Save to Pi</button>
+<button id="bind">Save for laptop test only</button>
+</div>
+<p class="explain">Anyone near Bobby can use these commands after saying the wake word. The Pi stores renewable Google credentials in an isolated service and runs independently. After renewing Google sign-in, save to Pi again.</p>
+<div id="power" hidden><h3>Test this room’s lights</h3><p id="saved"></p>
 <button data-power="on">Turn on</button><button data-power="off">Turn off</button></div>
-<h3>Climate · read only</h3><div id="climate"></div>
-<button id="refresh">Read current states</button><div id="states"></div></div>
-<p>Room selection uses specific device IDs. No thermostat adjustments, voice commands or automatic actions are enabled by this guide.</p>
+<details><summary>Climate readings · parent only</summary><div id="climate"></div>
+<button id="refresh">Read current states</button><div id="states"></div></details>
+</div></div>
+<p>Voice commands can only control the approved lights and fan timer. Temperature, schedules and HVAC mode stay unchanged.</p>
 </article>
 <div id="notice" role="status"></div>
 <footer><button id="back">← Back</button><button id="next" class="primary">I have Advanced →</button></footer>
-<details id="access"><summary>Manage access</summary><p>Lock when you’re done. Disconnect removes the saved Google client, grant and bedroom list on this computer. Revoke Google access separately.</p>
-<button id="disconnect" disabled>Disconnect locally</button><a href="https://myaccount.google.com/connections">Google connections ↗</a></details>
+<details id="access"><summary>Manage access</summary><p>Lock when you’re done. Disconnect removes the Pi controller and this computer’s saved Google client, grant and bedroom list. Keep the Pi online during removal. Revoke Google access separately.</p>
+<button id="disableVoice" disabled>Remove Pi voice controls</button>
+<button id="disconnect" disabled>Disconnect Google Home</button><a href="https://myaccount.google.com/connections">Google connections ↗</a></details>
 </section></div></main><script src="/home.js"></script></body></html>

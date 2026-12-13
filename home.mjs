@@ -1,10 +1,11 @@
-// Parent-only setup on the laptop. The parent setup routes never forward credentials to the Pi.
+// Parent-only provisioning. Only the isolated Pi controller receives a renewable grant.
 import {randomBytes, createHash, scryptSync, timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync} from 'node:fs';
 import {execFile} from 'node:child_process';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
+import {provision,identity} from './home/provision.mjs';
 
 const root = join(homedir(), '.config', 'bobby-parent');
 const callback = 'http://127.0.0.1:8989/oauth/callback';
@@ -152,15 +153,70 @@ async function inventory(token,structureId) {
   return resources;
 }
 
-export function summarized(resources) {
-  const lamps = lights(resources);
-  const climate = resources.filter(r=>r.supportedTraits?.some(t=>/Thermostat|TemperatureMeasurement/.test(t)));
-  const describe = r => ({id:r.id,name:r.displayName,type:r.type,
-    room:(r.parentIds||[]).map(id=>resources.find(p=>p.id===id)?.displayName).filter(Boolean).join(' / ')});
-  return {lights:lamps.map(describe),climate:climate.map(describe)};
+export function fanCandidates(resources){
+  return resources.filter(r=>r.id && !r.isPart && r.type==='ThermostatDevice' &&
+    r.supportedTraits?.includes('ThermostatFanControl'));
 }
 
-export async function handle(req,res) {
+export function summarized(resources) {
+  const rooms=resources.filter(r=>r.type==='Room' && r.id).map(r=>({id:r.id,name:r.displayName}))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  const describe=r=>{
+    const parents=rooms.filter(x=>r.parentIds?.includes(x.id));
+    return {id:r.id,name:r.displayName,type:r.type,roomId:parents.length===1?parents[0].id:null,
+      room:parents.map(x=>x.name).join(' / ') || (r.parentIds||[]).map(id=>resources.find(p=>p.id===id)?.displayName).filter(Boolean).join(' / ')};
+  };
+  return {rooms,lights:lights(resources).map(describe),fans:fanCandidates(resources).map(describe),
+    climate:resources.filter(r=>r.supportedTraits?.some(t=>/Thermostat|TemperatureMeasurement/.test(t))).map(describe)};
+}
+
+export function roomPermissions(resources,structureId,{roomId,inside,outside}) {
+  const {rooms,lights:lamps,fans}=summarized(resources);
+  if(!rooms.some(r=>r.id===roomId)) throw Error('Choose the child’s room.');
+  if(!Array.isArray(inside)||!Array.isArray(outside)||inside.length+outside.length>12 ||
+      new Set([...inside,...outside]).size!==inside.length+outside.length) throw Error('Choose up to twelve separate devices.');
+  const binding={structureId,roomId,devices:[],outside:[]};
+  for(const id of [...inside,...outside]) {
+    const item=[...lamps,...fans].find(d=>d.id===id);
+    if(!item?.roomId || (item.roomId===roomId)!==inside.includes(id)) throw Error('Room changed. Review access again.');
+    const {type,displayName,parentIds}=resources.find(r=>r.id===id);
+    const device={type,id,displayName,parentIds};
+    if(fans.some(f=>f.id===id)){
+      if(binding.fan) throw Error('Choose one fan for the voice command.');
+      binding.fan=device;
+    } else if(inside.includes(id)) binding.devices.push(device);
+    else {
+      const key=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replaceAll(' ','_');
+      const alias=key(item.room);
+      if(!alias || alias.length>40 || ['my','my_bedroom','bedroom','all','the'].includes(alias) ||
+         rooms.filter(r=>key(r.name)===alias).length!==1) throw Error('Give this outside room a unique, speakable name in Google Home.');
+      binding.outside.push({...device,alias});
+    }
+  }
+  return binding;
+}
+
+export async function installControls(ssh,binding,same){
+  const {structureId,devices:lights,fan,outside}=binding;
+  if(!lights.length && !fan && !outside.length) {
+    await removeControls(ssh,same);
+    save('bedroom.json',binding);
+    return {binding,removed:true};
+  }
+  const {client_id,client_secret}=read('client.json').web;
+  const config={structureId,lights,fan,outside,auth:{client_id,client_secret,refresh_token:read('grant.json').refresh_token}};
+  const result=await provision(ssh,read('pi-host.json').pin,config,same);
+  save('voice.json',{structureId});
+  save('bedroom.json',binding);
+  return {ready:result.ready,binding};
+}
+
+async function removeControls(ssh,same){
+  if(!exists('voice.json')) return;
+  await provision(ssh,read('pi-host.json').pin,null,same);
+  unlinkSync(join(root,'voice.json'));
+}
+export async function handle(req,res,ssh) {
   const host=req.headers.host;
   res.set('Cache-Control','no-store');
   if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
@@ -176,7 +232,10 @@ export async function handle(req,res) {
       if (active?.id!==session || active.expires<=Date.now()) throw Error('Session expired.');
     };
     if (op==='lock') { active=null; return res.json({ok:true}); }
+    if (op==='piIdentity') return res.json(exists('pi-host.json')?{paired:true}:await identity(ssh));
+    if (op==='disableVoice') {await removeControls(ssh,same);return res.json({ok:true});}
     if (op==='disconnect') {
+      await removeControls(ssh,same);
       for (const file of ['client.json','grant.json','bedroom.json']) if (exists(file)) unlinkSync(join(root,file));
       active=null;
       return res.json({ok:true});
@@ -189,8 +248,8 @@ export async function handle(req,res) {
       await authorize(web, same);
       same();
       save('client.json',{web:{client_id:web.client_id,client_secret:web.client_secret,redirect_uris:[callback]}});
-      if (exists('bedroom.json')) unlinkSync(join(root,'bedroom.json'));
-      return res.json({ok:true});
+      if (!exists('voice.json') && exists('bedroom.json')) unlinkSync(join(root,'bedroom.json'));
+      return res.json({ok:true,binding:exists('bedroom.json')?read('bedroom.json'):null});
     }
     if (!exists('client.json') || !exists('grant.json')) throw Error('Connect your Google account first.');
     const token=await exchange(read('client.json').web,{refresh_token:read('grant.json').refresh_token,grant_type:'refresh_token'},same);
@@ -203,14 +262,26 @@ export async function handle(req,res) {
     const resources=await inventory(token,structureId);
     same();
     const summary=summarized(resources);
-    if (op==='devices') return res.json(summary);
+    if (op==='devices') {
+      const voice=exists('voice.json')?read('voice.json'):null;
+      return res.json({...summary,voiceEnabled:!!voice});
+    }
+    if (op==='installVoice') {
+      const selected=roomPermissions(resources,structureId,req.body);
+      if (!exists('pi-host.json')) {
+        const current=await identity(ssh);
+        same();
+        if(current.pin!==req.body.pin) throw Error('Confirm the Pi identity first.');
+        save('pi-host.json',{pin:current.pin});
+      }
+      return res.json(await installControls(ssh,selected,same));
+    }
     if (op==='bind') {
-      if (!Array.isArray(ids) || !ids.length || ids.length>12 || new Set(ids).size!==ids.length)
-        throw Error('Select between one and twelve individual lights.');
-      const devices=lights(resources).filter(r=>ids.includes(r.id)).map(({id,type,displayName,parentIds})=>({id,type,displayName,parentIds}));
-      if (devices.length!==ids.length) throw Error('Review the lights again.');
-      save('bedroom.json',{structureId,devices});
-      return res.json({ok:true,binding:{structureId,devices}});
+      if(exists('voice.json')) throw Error('Use Save to Pi to change active permissions.');
+      const binding=roomPermissions(resources,structureId,req.body);
+      if(!binding.devices.length) throw Error('Select a light in the child’s room to test.');
+      save('bedroom.json',binding);
+      return res.json({ok:true,binding});
     }
     const binding=exists('bedroom.json')?read('bedroom.json'):null;
     const allowed=binding?.structureId===structureId?binding.devices:[];

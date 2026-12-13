@@ -903,6 +903,46 @@ def safe_play_pcm(pcm: np.ndarray, sample_rate: int, on_level=None, device=None,
     return completed
 
 
+def home_action(text):
+    """Accept only a whole command. Never infer a room or an arbitrary duration."""
+    phrase = re.sub(r"^(?:hey bobby )?(?:please )?(?:(?:can|could|would) you )?", "", words(text))
+    phrase = re.sub(r" please$", "", phrase)
+    for kind, target in (("fan", r"fan"), ("lights", r"(?:(?:my|bedroom|my bedroom) )?lights?")):
+        noun = r"(?:the )?" + target
+        for power in ("on", "off"):
+            duration = r"(?: for (?:12|twelve) hours)?" if (kind, power)==("fan","on") else ""
+            if re.fullmatch(r"(?:turn|switch) (?:" + power + " " + noun + "|" + noun + " " + power + ")" + duration, phrase):
+                return kind+"-"+power
+    match = re.fullmatch(r"(?:turn|switch) (on|off) (?:the )?([a-z0-9 ]{1,40}) lights?(?: please)?", phrase)
+    if match and not set(match[2].split()).intersection({"all", "every", "and", "or", "except", "not", "everything"}):
+        return "lights-" + match[1] + ":" + match[2].replace(" ", "_")
+    return None
+
+
+def home_control(action, cancel):
+    import socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(1)
+        conn.connect("/run/bobby-home.sock")
+        if cancel.is_set():
+            return "cancelled"
+        conn.sendall(f"{action} {time.time()}\n".encode())
+        deadline = time.monotonic()+18
+        conn.settimeout(.2)
+        result = bytearray()
+        while time.monotonic()<deadline and not cancel.is_set() and len(result)<64:
+            try:
+                part = conn.recv(64)
+            except socket.timeout:
+                continue
+            if not part:
+                break
+            result.extend(part)
+            if b"\n" in result:
+                break
+        return result.decode("ascii").strip() or "unknown"
+
+
 def current_voice_id():
     # Mission Control can change this between turns without restarting the mic.
     try:
@@ -1847,8 +1887,36 @@ class BobbyAssistant:
         entry["resume"] = cmd
         return entry
 
-    def _handle_prompt(self, user_text, previous=None):
+    def _home_reply(self, action, turn, wake):
+        fan = action.startswith("fan-")
+        if not wake or self.qa_mode or not turn.voice or self.muted or self._ringing or turn.cancel.is_set():
+            status = "blocked"
+            spoken = "Say Hey Bobby first, then ask me to do that."
+        else:
+            try:
+                status = home_control(action, turn.cancel)
+            except OSError:
+                status = "unavailable"
+            if turn is not self.turn or turn.cancel.is_set() or self.muted:
+                return
+            action = action.split(":")[0]
+            answers = {"fan-on": "The fan is on for twelve hours.",
+                       "fan-off": "The fan timer is off.",
+                       "lights-on": "Lights on.", "lights-off": "Lights off."}
+            spoken = answers[action] if status=="ok" else (
+                "I couldn't confirm the fan timer." if fan else "I couldn't confirm the lights.")
+        self.record("home", action=action.split(":")[0], status=status)
+        entry = dict(entry_num=self._entry_num, prompt="Home", spoken=spoken, summary_title="Fan timer" if fan else "Lights",
+                     category="HOME", bullets=[], timestamp=time.strftime("%I:%M %p").lstrip("0"), mode="complete", action=None)
+        self._entry_num += 1
+        self.on_response(entry)
+        self._deliver(entry, turn)
+
+    def _handle_prompt(self, user_text, previous=None, *, wake=False):
         turn = self.turn
+        action = home_action(user_text)
+        if action:
+            return self._home_reply(action, turn, wake and previous is None)
         if previous and cancelled(user_text):
             # This dismisses only the conversation. Global Stop is wake-word gated.
             self.record("end", reason="dismissed")
@@ -2100,7 +2168,7 @@ class BobbyAssistant:
                                         self.play_chime(ascending=False)
                                     self.on_state_change("IDLE", f"Didn't catch that! {self._idle_prompt()}")
                                     continue
-                                action = self._handle_prompt(transcript, previous)
+                                action = self._handle_prompt(transcript, previous, wake=not manual and previous is None)
                                 atype = str((action or {}).get("type") or "").lower()
                                 if atype in (
                                     "play_music", "pause_music", "resume_music", "stop_music", "stop_everything",

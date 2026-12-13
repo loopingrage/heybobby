@@ -144,7 +144,11 @@ process.on('unhandledRejection', (reason) => {
 });
 
 app.post('/api/home', express.json({limit:'32kb'}), async (req,res,next) => {
-  try { await (await import('./home.mjs')).handle(req,res); }
+  try {
+    const env=readLocalEnvRaw(process.env.BOBBY_VAULT_FALLBACK || LOCAL_ENV_PATH);
+    await (await import('./home.mjs')).handle(req,res,{host:env.SSH_HOST,username:env.SSH_USER||'bobby',
+      password:env.SSH_PASSWORD||env.SSH_PASSOWRD});
+  }
   catch (_) { res.sendStatus(500); }
 });
 app.use(express.json({ limit: '25mb' }));

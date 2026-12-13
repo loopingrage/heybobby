@@ -61,7 +61,7 @@ Enable **Settings → Clock weather → Automatic city** to estimate the city at
 | 🧩 **Mini App Studio** | Describe an idea to Gemini, inspect the proposed changes, install or undo them and push apps to the Pi. Give a card voice tools, saved state and filtered web lookups. |
 | 🧪 **Silent hardware QA** | Send synthesized speech and taps to the real Pi, capture the screen and virtual speaker output, then replay the run alongside Gemini's assessment. |
 | 🔧 **Optional Auto-Heal** | Let the lab propose a fix on a separate Git branch, redeploy it and repeat a failing scenario within a retry limit. Review the patch yourself. |
-| 🏡 **Google Home for parents** | [Follow the guide](docs/project-review/lights.md) to check plan eligibility, connect Google Home, pick bedroom lights and view thermostat states. |
+| 🏡 **Google Home for parents** | [Follow the guide](docs/project-review/lights.md) to select a child’s room, allow specific lights and optionally grant a thermostat fan for 12 hours at a time. The Pi handles voice commands with the laptop closed. |
 | 👪 **Family activity** | Inspect a password-protected daily timeline of commands, replies, taps and outcomes. Compare estimated active time with voice time and trace a surprising answer back to the request. |
 
 > **Before using cloud features with children** · [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) exclude apps directed at or likely to be accessed by under-18s. The age filter controls content only. Keep cloud experiments separate from child use. See [location, provider eligibility and the proposed local alternative](docs/project-review/location.md).

@@ -45,3 +45,19 @@ test('Google Home recognizes a subscription denial inside HTTP 200 without echoi
   message={result:{isError:true,content:[{type:'text',text:'private account info'}]}};
   await assert.rejects(call('unused','list_homes'),e=>/list homes/.test(e.message) && !e.message.includes('private'));
 });
+
+test('room grants are explicit and expire when devices move', async()=>{
+  const {roomPermissions}=await import('../home.mjs');
+  const lamp={id:'one',type:'OnOffLight',supportedTraits:['OnOff'],displayName:'Reading',parentIds:['a']};
+  const resources=[{id:'a',type:'Room',displayName:'Study'},{id:'b',type:'Room',displayName:'Front Hall'},
+    lamp,{...lamp,id:'two',parentIds:['b']}];
+  const bind=(inside,outside)=>roomPermissions(resources,'demo',{roomId:'a',inside,outside});
+  assert.deepEqual(bind([],[]).devices,[]);
+  assert.deepEqual(bind(['one'],[]).outside,[]);
+  assert.equal(bind([],['two']).outside[0].alias,'front_hall');
+  assert.throws(()=>bind(['two'],[]));
+  assert.throws(()=>bind([],['one']));
+  assert.throws(()=>bind([],['unknown']));
+  lamp.parentIds=['b'];
+  assert.throws(()=>bind(['one'],[]));
+});
