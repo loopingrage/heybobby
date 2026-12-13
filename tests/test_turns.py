@@ -66,7 +66,9 @@ class TestTurns(unittest.TestCase):
         prev.arm("choose")
         stream = Mock()
         stream.read.side_effect=lambda n: (np.zeros(n,dtype=np.int16),False)
-        self.assertEqual(a._record_from_stream(stream,16000,follow=prev), b"")
+        from unittest.mock import patch
+        with patch("bobby_engine.time.monotonic", side_effect=[0] + [1]*125 + [11]):
+            self.assertEqual(a._stream_command(stream,16000,follow=prev), ("",0))
         self.assertEqual(stream.read.call_count,125)
         a.interrupt_dialogue("touch")
         self.assertFalse(a._can_continue(a.turn))
@@ -113,7 +115,7 @@ class TestTurns(unittest.TestCase):
         a._text_lock = threading.Lock()
         a.stop_speaking = Mock()
         a.play_chime = Mock()
-        a.transcribe_wit = Mock(side_effect=["scan char", "number one"])
+        a._stream_command = Mock(side_effect=[("scan char", 1760), ("number one", 1760), ("", 0)])
         frames = 0
         deadline = time.monotonic()+4
         def read(n):
@@ -122,7 +124,7 @@ class TestTurns(unittest.TestCase):
                 a.running=False
             time.sleep(.001)
             frames+=1
-            return np.full(n,1000 if frames<=5 and a.transcribe_wit.call_count<2 else 0,dtype=np.int16), False
+            return np.full(n,1000 if frames<=5 and a._stream_command.call_count<2 else 0,dtype=np.int16), False
         def start():
             nonlocal frames
             frames=0
@@ -143,7 +145,7 @@ class TestTurns(unittest.TestCase):
             fake.start.side_effect=start
             a.run_loop()
         self.assertLess(time.monotonic(), deadline)
-        self.assertEqual(a.transcribe_wit.call_count,2)
+        self.assertEqual(a._stream_command.call_count,3)
         self.assertEqual(a.speak_elevenlabs.call_count,2)
         self.assertIn("Charizard", a.speak_elevenlabs.call_args.args[0])
         a.play_chime.assert_called_once()

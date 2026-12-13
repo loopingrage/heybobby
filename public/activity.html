@@ -19,5 +19,15 @@ article:nth-child(even){background:#111e26}summary{font-weight:600}#status{color
 <p role="status" id="status"></p>
 <div id="report" hidden><section id="totals"></section>
 <small>Active time is an estimate. We count gaps up to 30 seconds plus five seconds per burst, or voice time if longer. Voice time counts recognized turns through the reply, including processing and pauses, capped at 60 seconds each. Idle screens and background playback add no time.</small>
-<h2>Timeline</h2><div id="timeline"></div></div></main>
+<h2>Timeline</h2><div id="timeline"></div></div><details><summary>School calendar and nearby places</summary>
+<p>For automatic homework updates, use School Calendar Setup on the Pi. Disconnect sync before a file import. Removing school data here also disconnects sync. Each import replaces the whole list, so select all school calendars together. Nothing is written back to Google.</p>
+<p>Use a permitted .ics export with “Due: ” events, or a CSV with columns <code>subject,title,due</code> and dates like 2026-12-16. Name each calendar file after its class. For places, use one <a href="/places-example.json" download>directory JSON file</a> and replace the fictional entries with family picks.</p>
+<form id="familyImport">
+<label>Files<input id="familyFiles" type="file" accept=".ics,.csv,.json" multiple></label>
+<label>Pi SSH password<input id="importPassword" type="password" required autocomplete="off"></label>
+<button value="school">Import school</button><button value="places">Import places</button>
+<button class="secondary" value="clear-school">Remove school data</button>
+<button class="secondary" value="clear-places">Remove places</button>
+</form><p id="importStatus" role="status"></p></details>
+</main><script src="/family-import.js"></script>
 <script src="/activity.js"></script></body></html>

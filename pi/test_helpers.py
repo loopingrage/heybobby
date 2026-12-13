@@ -244,40 +244,22 @@ def test_mic():
         print("✅ USB microphone is picking up audio loud and clear!", flush=True)
 
 
-def test_wit():
+def test_deepgram():
     _load_env()
-    import requests
     import sounddevice as sd
-    from bobby_engine import TARGET_RATE, parse_wit_response, pick_input_rate, resample_int16
-
-    token = os.getenv("WIT_AI_TOKEN", "").strip()
-    if not token:
-        print("❌ WIT_AI_TOKEN is missing in ~/bobby/.env. Sync keys in Slide 8 first.", flush=True)
-        sys.exit(1)
+    from bobby_engine import AppToolBroker, BobbyAssistant, Turn, pick_input_rate
+    assistant = BobbyAssistant.__new__(BobbyAssistant)
+    assistant.turn = Turn(True)
+    assistant.running = True
+    assistant.muted = False
+    assistant.record = lambda *args, **kwargs: None
+    assistant.tool_broker = AppToolBroker()
+    assistant.on_audio_level = assistant.on_state_change = lambda *_: None
     rate = pick_input_rate()
-    print(f"🎙️  Speak a sentence to your Pi for 4 seconds (recording at {rate}Hz)...", flush=True)
-    rec = sd.rec(int(4 * rate), samplerate=rate, channels=1, dtype="int16")
-    sd.wait()
-    pcm16 = resample_int16(rec.flatten(), rate, TARGET_RATE)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(TARGET_RATE)
-        wf.writeframes(pcm16.tobytes())
-    print("☁️  Sending audio to Wit.ai...", flush=True)
-    resp = requests.post(
-        "https://api.wit.ai/speech?v=20240304",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "audio/wav"},
-        data=buf.getvalue(),
-        timeout=25,
-    )
-    resp.raise_for_status()
-    transcript = parse_wit_response(resp.text).strip()
-    if transcript:
-        print(f'✅ Wit.ai heard: "{transcript}"', flush=True)
-    else:
-        print("⚠️  Wit.ai returned an empty transcript. Try speaking louder/closer to the mic.", flush=True)
+    print("Speak a test sentence now.", flush=True)
+    with sd.InputStream(samplerate=rate, channels=1, dtype="int16") as stream:
+        text, _ = assistant._stream_command(stream, rate)
+    print("Transcription received." if text else "No speech detected.", flush=True)
 
 
 def test_gemini(prompt: str):
@@ -333,12 +315,12 @@ if __name__ == "__main__":
         test_speaker()
     elif cmd == "--test-mic":
         test_mic()
-    elif cmd == "--test-wit":
-        test_wit()
+    elif cmd == "--test-deepgram":
+        test_deepgram()
     elif cmd == "--test-gemini":
         test_gemini(arg or "Introduce yourself in 2 fun sentences!")
     elif cmd == "--test-tts":
         test_tts(arg or "Systems online! Hey, I am Bobby, ready for launch!")
     else:
-        print("Usage: test_helpers.py [--test-speaker|--test-mic|--test-wit|--test-gemini PROMPT|--test-tts TEXT]")
+        print("Usage: test_helpers.py [--test-speaker|--test-mic|--test-deepgram|--test-gemini PROMPT|--test-tts TEXT]")
         sys.exit(1)

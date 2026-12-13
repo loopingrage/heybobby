@@ -4,6 +4,97 @@ const express = require('express');
 const { chromium } = require('playwright');
 const { once } = require('node:events');
 
+async function checkTravel(browser, port) {
+  const page = await browser.newPage({viewport:{width:1024,height:600},reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  let network = 'home', automatic = true, joined = false;
+  const log = [], forecasts = [];
+  await page.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const reply = json => route.fulfill({json});
+    if (url.hostname==='api.open-meteo.com') return reply({
+      current:{temperature_2m:url.searchParams.get('latitude')==='33.7'?48:65,
+        wind_speed_10m:3,precipitation_probability:20,weather_code:0}
+    });
+    if (url.origin!=='http://localhost:8080') return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue({url:'http://127.0.0.1:'+port+'/device'+url.pathname});
+    const body = req.postDataJSON()||{};
+    switch (url.pathname.split('/').pop()) {
+      case 'activity': log.push(body); break;
+      case 'network': return reply({network,automatic});
+      case 'automatic': automatic=body.enabled; break;
+      case 'city': return reply({area:{latitude:network==='home'?37.7:33.7,longitude:-84.4}});
+      case 'forecast': forecasts.push(body); break;
+      case 'scan': return reply({networks:[{id:'test',name:'Family <b>Wi-Fi</b>',supported:true,strength:89}]});
+      case 'join':
+        joined = body.password==='test1234' && body.id==='test';
+        network='away';
+        break;
+    }
+    return reply({ok:true});
+  });
+  await page.goto('http://localhost:8080/');
+  await page.getByText('65°F  Clear',{exact:true}).waitFor();
+  await page.click('#menuFab');
+  await page.click('#openNetwork');
+  await page.locator('#networks button').click();
+  assert.equal(await page.locator('#networkMessage b').count(),0);
+  const taps = log.length;
+  for (const key of 'test1234') await page.locator('#networkKeys').getByText(key,{exact:true}).click();
+  assert.equal(await page.inputValue('#networkSecret'),'test1234');
+  assert.ok(await page.locator('#networkKeys').evaluate(el=>el.getBoundingClientRect().bottom<=600));
+  await page.click('#networkJoin');
+  await page.getByText('48°F  Clear',{exact:true}).waitFor();
+  assert.ok(joined);
+  assert.equal(log.length,taps);
+  assert.equal(await page.inputValue('#networkSecret'),'');
+  assert.ok(forecasts.some(f=>f.network==='away' && f.forecast===null));
+  await page.click('#closeNetwork');
+  await page.click('#weatherSettings summary');
+  await page.click('#weatherForget');
+  await page.waitForFunction(()=>!document.getElementById('clockWeather').textContent);
+  assert.equal(automatic,false);
+  await page.close();
+  console.log('Kiosk Wi-Fi keyboard, private controls, city change and opt-out passed');
+}
+
+async function checkVoiceLab(browser,origin) {
+  const page = await browser.newPage({viewport:{width:1280,height:800}});
+  page.setDefaultTimeout(5000);
+  const voices = [{id:'standard123',name:'Standard',group:2},{id:'clone12345',name:'Clone',group:0},
+    {id:'library123',name:'Library',group:1}];
+  const previews = [], changes = [];
+  await page.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin!==origin) return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    if (url.pathname==='/api/elevenlabs/preview') {
+      previews.push(req.postDataJSON().elevenVoiceId);
+      return route.fulfill({contentType:'audio/mpeg',body:'fake'});
+    }
+    if (url.pathname==='/api/setup/voice') changes.push(req.postDataJSON().voiceId);
+    return route.fulfill({json:{ok:true, voices, vault:{elevenKey:'mock',elevenVoiceId:'standard123'},
+      apps:[],sessions:[],runs:[],scenarios:[]}});
+  });
+  await page.goto(origin+'/?slide=13');
+  await page.waitForSelector('#labVoice optgroup',{state:'attached'});
+  assert.deepEqual(await page.locator('#labVoice option').evaluateAll(list=>list.map(el=>el.value)),
+    ['clone12345','library123','standard123']);
+  await page.selectOption('#labVoice','clone12345');
+  await page.click('#previewVoiceBtn');
+  await page.waitForSelector('#voiceAudio',{state:'visible'});
+  assert.deepEqual(previews,['clone12345']);
+  assert.equal(await page.inputValue('#elevenVoiceId'),'standard123');
+  assert.deepEqual(changes,[]);
+  await page.click('#applyVoice');
+  await page.waitForFunction(()=>document.querySelector('#voicePicker').value==='clone12345');
+  assert.deepEqual(changes,['clone12345']);
+  assert.equal(await page.inputValue('#elevenVoiceId'),'clone12345');
+  await page.close();
+  console.log('Custom voices first, laptop preview isolation and explicit Pi selection passed');
+}
+
 async function checkClock(browser, origin) {
   const page = await browser.newPage({viewport:{width:1024,height:600}, reducedMotion:'reduce'});
   page.setDefaultTimeout(5000);
@@ -25,6 +116,25 @@ async function checkClock(browser, origin) {
   });
   await page.goto(origin+'/hud/');
   assert.equal(requests.length, 0);
+  assert.equal(await page.getAttribute('body','data-appearance'),'light');
+  await page.click('#menuFab');
+  for (const scene of ['sf','tokyo','tahoe','lake','sf']) {
+    await page.click('[data-scene="'+scene+'"]');
+    assert.equal(await page.locator('.lookout > [data-art]:visible').count(),1);
+    assert.ok(await page.isVisible('#view-'+scene));
+  }
+  await page.click('[data-mode="dark"]');
+  await page.reload();
+  assert.equal(await page.getAttribute('body','data-appearance'),'dark');
+  assert.equal(await page.getAttribute('body','data-scene'),'sf');
+  await page.click('#menuFab');
+  await page.click('[data-mode="light"]');
+  await page.click('#nightSwitch');
+  assert.equal(await page.getAttribute('body','data-appearance'),'dark');
+  await page.click('#nightSwitch');
+  assert.equal(await page.getAttribute('body','data-appearance'),'light');
+  await page.click('[data-mode="auto"]');
+  await page.click('#closeDrawerBtn');
   assert.equal(await page.getAttribute('#homeClockCard','data-sky'), 'day');
   assert.equal(await page.locator('#stars').evaluate(el=>el.style.opacity), '0');
   assert.equal(await page.locator('#orb').evaluate(el=>el.getBoundingClientRect().y<180), true);
@@ -45,6 +155,7 @@ async function checkClock(browser, origin) {
   await page.click('#weatherForget');
   assert.equal(await page.textContent('#clockWeather'), '');
   assert.equal(await page.getAttribute('#homeClockCard','data-sky'), 'moon');
+  assert.equal(await page.getAttribute('body','data-appearance'),'dark');
   assert.equal(await page.evaluate(()=>localStorage.getItem('bobby_clock_area')),null);
   await page.close();
   console.log('Daylight, weather opt-in, regional forecast and location removal passed');
@@ -262,7 +373,7 @@ async function checkAlarm(browser, port) {
   await family.goto('http://localhost:'+port+'/activity.html');
   await family.fill('#password','example');
   await family.getByText('View day').click();
-  await family.locator('summary').click();
+  await family.locator('#timeline summary').click();
   assert.equal(await family.locator('article span b').count(),0);
   assert.equal(await family.inputValue('#password'),'');
   await family.click('#lock');
@@ -285,6 +396,8 @@ async function checkAlarm(browser, port) {
   let browser;
   try {
     browser = await chromium.launch({ args:['--mute-audio'] });
+    await checkVoiceLab(browser,"http://127.0.0.1:"+server.address().port);
+    await checkTravel(browser, server.address().port);
     await checkAlarm(browser, server.address().port);
     await checkClock(browser,'http://127.0.0.1:' + server.address().port);
     await check(browser,'http://127.0.0.1:' + server.address().port);

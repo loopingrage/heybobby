@@ -17,7 +17,7 @@ Tell everyone who uses Bobby that commands and replies can be read by the family
 - These are rough measures of engagement. Time spent reading, listening to a story, playing music or looking at a card isn't measured continuously.
 - The ledger stores command and response text, controls, page transitions, scanner subjects, choices, requests, results and failures. It skips raw mic audio, input field values, individual keystrokes and the virtual QA mode. Explicit text prompts and narrated text are included. Redaction of likely secrets is best effort. Don't say passwords to Bobby.
 - Logs are ordinary JSON Lines files under `~/bobby/data/activity/YYYY-MM-DD.jsonl` on the Pi. They use the Pi clock, owner-only permissions, 14 calendar days of retention on the next write, and a daily 8 MiB threshold. They are not encrypted. People with Pi account or local project access can read them. A full disk, offline display or network failure can leave gaps. This is not a tamper-proof audit trail.
-- The new ledger has no HTTP read endpoint on the Pi. The existing assistant still sends speech to Wit and uses its existing model, voice and content services. Recent responses and card state still flow to the display. The log itself is not sent to an AI provider.
+- The new ledger has no HTTP read endpoint on the Pi. Cloud mode sends commands to Deepgram. Offline mode uses Vosk and eSpeak NG. Recent responses and card state still flow to the display. The log itself is not sent to an AI provider.
 
 ## Diagnosing a mismatch
 

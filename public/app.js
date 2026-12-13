@@ -28,7 +28,6 @@
     'geminiKey',
     'geminiModel',
     'geminiModelCustom',
-    'witToken',
     'elevenKey',
     'elevenVoiceId',
     'wakeModel',
@@ -44,7 +43,6 @@
     'geminiKey',
     'geminiModel',
     'geminiModelCustom',
-    'witToken',
     'elevenKey',
     'elevenVoiceId',
     'wakeModel',
@@ -112,7 +110,7 @@
           if (el) el.value = vaultVal;
           localStorage.setItem(storageKey, vaultVal);
           restoredCount++;
-        } else if (!vaultVal && localVal && (id === 'geminiKey' || id === 'witToken' || id === 'elevenKey' || localStorage.getItem(storageKey))) {
+        } else if (!vaultVal && localVal && (id === 'geminiKey' || id === 'elevenKey' || localStorage.getItem(storageKey))) {
           // Seed local .env from existing browser localStorage!
           seedPatch[id] = localVal;
         }
@@ -131,7 +129,7 @@
         updateLocalVaultBadge('🔒 Backed up your keys to local .env (gitignored!)', true);
       } else if (restoredCount > 0) {
         updateLocalVaultBadge(`🔒 Restored ${restoredCount} saved key(s) from local .env!`, true);
-      } else if (data?.hasEnvFile && (vault.geminiKey || vault.witToken || vault.elevenKey)) {
+      } else if (data?.hasEnvFile && (vault.geminiKey || vault.elevenKey)) {
         updateLocalVaultBadge('🔒 Keys synced with local .env (gitignored)', true);
       }
     } catch (_) {}
@@ -160,7 +158,7 @@
     }
   });
 
-  hydrateFromLocalVault();
+  const vaultReady = hydrateFromLocalVault();
 
   function syncCustomModelInput() {
     $('geminiModelCustom').style.display = $('geminiModel').value === 'custom' ? 'block' : 'none';
@@ -559,6 +557,8 @@
     clearCardFocus();
     currentSlide = idx === 16 ? 16 : Math.max(0, Math.min(TOTAL_SLIDES, idx));
     currentStepIdx = 0;
+    if (currentSlide === 13) loadVoices();
+    else stopAudition();
     if (currentSlide === 1) slide1BeatCursor = -1;
 
     slides.forEach((s) => s.classList.toggle('active', Number(s.dataset.index) === currentSlide));
@@ -1067,7 +1067,7 @@
     },
     wifi: {
       title: 'Home Wi-Fi Router — Bridge to Laptop & Cloud AI',
-      body: 'Over home Wi-Fi, our MacBook beams code directly to the Pi using SSH. And when you ask Bobby a question, the Pi sends tiny secure requests over Wi-Fi to Wit.ai, Gemini, and ElevenLabs and gets answers back in under two seconds!',
+      body: 'Over home Wi-Fi, our MacBook beams code directly to the Pi using SSH. And when you ask Bobby a question, the Pi sends tiny secure requests over Wi-Fi to Deepgram, Gemini, and ElevenLabs to get an answer.',
       wires: ['wire-wifi'],
       color: '#a855f7',
     },
@@ -1104,8 +1104,8 @@
       color: '#22d3ee',
     },
     {
-      title: '2. Speech-to-Text Ears (Wit.ai)',
-      body: 'Once triggered, Bobby records your question until you pause for a second, wraps it into a WAV audio clip, and sends it to Wit.ai to turn speech into clean text.',
+      title: '2. Speech-to-Text Ears (Deepgram)',
+      body: 'After the wake word, Bobby streams short audio frames to Deepgram Flux. Only the finished sentence becomes a command.',
       color: '#10b981',
     },
     {
@@ -1293,7 +1293,6 @@
       keys: {
         geminiKey: $('geminiKey').value.trim(),
         geminiModel: getGeminiModel(),
-        witToken: $('witToken').value.trim(),
         elevenKey: $('elevenKey').value.trim(),
         elevenVoiceId: $('elevenVoiceId').value.trim() || 'JBFqnCBsd6RMkjVDRZzb',
         wakeModel: $('wakeModel').value,
@@ -1306,6 +1305,22 @@
       ...extra,
     };
   }
+
+  $('speechProvision').onclick = async () => {
+    const key = $('speechKey').value.trim();
+    const {ssh} = getPayload();
+    const status = $('speechNotice');
+    if (!key || !ssh.host) { status.textContent = 'Enter the key and Pi connection first.'; return; }
+    if (!confirm('Save the Deepgram key on this laptop and '+ssh.host+'?')) return;
+    $('speechKey').value = '';
+    $('speechProvision').disabled = true;
+    try {
+      const r = await fetch('/api/setup/speech', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ssh,key})});
+      status.textContent = r.ok ? 'Key saved. Restart the voice service to use it.' : 'Check the key and Pi connection.';
+    } catch (_) { status.textContent='Could not reach Mission Control.'; }
+    finally { $('speechProvision').disabled = false; }
+  };
 
   async function connectAndScan() {
     openConsole();
@@ -1408,7 +1423,7 @@
         if (step === 'hardware') markSlideDone(6);
         if (step === 'venv') markSlideDone(7);
         if (step === 'code') markSlideDone(currentSlide);
-        if (step === 'test-wit') markSlideDone(9);
+        if (step === 'test-deepgram') markSlideDone(9);
         if (step === 'test-gemini' || step === 'test-tts') markSlideDone(11);
         if (step === 'launch') {
           markSlideDone(12);
@@ -1689,44 +1704,111 @@
     handleOnnxFile(e.dataTransfer.files[0]);
   });
 
-  // --- ElevenLabs Voices Fetcher (Slide 7) ---
-  $('fetchVoicesBtn').addEventListener('click', async () => {
-    const btn = $('fetchVoicesBtn');
-    btn.disabled = true;
-    btn.textContent = 'Fetching...';
+  // A single catalog feeds setup and the Voice Lab. Auditioning never changes the Pi.
+  const voicePickers = [$('voicePicker'), $('labVoice')];
+  let catalog = [], catalogRequest = 0, audition = 0;
+  function stopAudition() {
+    audition++;
+    const audio = $('voiceAudio');
+    audio.pause();
+    if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.removeAttribute('src');
+    audio.style.display = 'none';
+    $('previewVoiceBtn').disabled = !$('labVoice').value;
+    $('previewVoiceBtn').textContent = 'Preview on laptop';
+  }
+  function showVoices(id) {
+    const groups = ['My custom voices','Saved library voices','Standard voices'];
+    for (const picker of voicePickers) {
+      picker.replaceChildren();
+      if (!catalog.some(v=>v.id===id)) {
+        const placeholder = new Option('Choose a voice', '');
+        placeholder.disabled = true;
+        picker.add(placeholder);
+      }
+      for (const [index,label] of groups.entries()) {
+        const voices = catalog.filter(v=>v.group===index);
+        if (!voices.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = label;
+        for (const voice of voices) group.append(new Option(voice.name,voice.id));
+        if (picker.querySelector('optgroup')) picker.append(document.createElement('hr'));
+        picker.append(group);
+      }
+      picker.value = id;
+      picker.disabled = !catalog.length;
+    }
+    $('voicePicker').style.display = 'block';
+    updateVoiceControls();
+  }
+  function updateVoiceControls() {
+    const id = $('labVoice').value;
+    $('applyVoice').disabled = $('previewVoiceBtn').disabled = !id;
+    const saved = catalog.find(v=>v.id===$('elevenVoiceId').value.trim());
+    $('voiceNote').textContent = (saved ? 'Saved here · '+saved.name : 'Saved voice unavailable') +
+      (id && id!==saved?.id ? ' · Previewing a different voice.' : '');
+  }
+  function saveVoice(id) {
+    $('elevenVoiceId').value = id;
+    $('elevenVoiceId').dispatchEvent(new Event('input'));
+  }
+  $('voicePicker').onchange = e => saveVoice(e.target.value);
+  $('elevenVoiceId').addEventListener('input', () => {
+    if (catalog.length) { stopAudition(); showVoices($('elevenVoiceId').value.trim()); }
+  });
+  $('labVoice').onchange = () => { stopAudition(); updateVoiceControls(); };
+  async function loadVoices() {
+    const request = ++catalogRequest;
+    await vaultReady;
+    if (request!==catalogRequest) return;
+    stopAudition();
+    const key = $('elevenKey').value.trim();
+    $('voiceNote').textContent = 'Loading voices…';
+    $('refreshVoices').disabled = $('fetchVoicesBtn').disabled = true;
+    $('fetchVoicesBtn').textContent = 'Loading voices…';
     try {
+      if (!key) throw Error('Enter your ElevenLabs key in Cloud Keys, then refresh.');
       const res = await fetch('/api/elevenlabs/voices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ elevenKey: $('elevenKey').value.trim() }),
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({elevenKey:key})
       });
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error);
-      const picker = $('voicePicker');
-      picker.innerHTML = '';
-      data.voices.forEach((v) => {
-        const opt = document.createElement('option');
-        opt.value = v.id;
-        opt.textContent = `${v.name}${v.category && v.category !== 'premade' ? ' [' + v.category.toUpperCase() + ']' : ''}`;
-        picker.appendChild(opt);
-      });
-      picker.style.display = 'block';
-      if (data.voices.some((v) => v.id === $('elevenVoiceId').value.trim())) picker.value = $('elevenVoiceId').value.trim();
-      picker.onchange = () => {
-        $('elevenVoiceId').value = picker.value;
-        localStorage.setItem('bobby_elevenVoiceId', picker.value);
-        queueLocalVaultSave('elevenVoiceId', picker.value, true);
-      };
-      appendLog(`✅ Loaded ${data.voices.length} ElevenLabs voices!`, 'done-ok');
+      if (request!==catalogRequest) return;
+      if (!data.ok || !data.voices?.length) throw Error(data.error || 'No voices available. Check Cloud Keys and refresh.');
+      catalog = data.voices.sort((a,b)=>a.name.localeCompare(b.name));
+      showVoices($('elevenVoiceId').value.trim());
     } catch (err) {
-      openConsole();
-      appendLog(`❌ ElevenLabs fetch error: ${err.message}`, 'done-err');
+      if (request!==catalogRequest) return;
+      catalog = [];
+      showVoices('');
+      $('voiceNote').textContent = err.message;
+      appendLog(err.message,'done-err');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Fetch My ElevenLabs Voices';
+      if (request===catalogRequest) {
+        $('refreshVoices').disabled = $('fetchVoicesBtn').disabled = false;
+        $('fetchVoicesBtn').textContent = 'Fetch My ElevenLabs Voices';
+      }
     }
-  });
+  }
+  $('fetchVoicesBtn').onclick = $('refreshVoices').onclick = loadVoices;
 
+  $('applyVoice').onclick = async () => {
+    const voice = catalog.find(v=>v.id===$('labVoice').value);
+    if (!voice) return;
+    stopAudition();
+    $('labVoice').disabled = $('applyVoice').disabled = $('refreshVoices').disabled = true;
+    $('voiceNote').textContent = 'Updating Bobby…';
+    try {
+      const res = await fetch('/api/setup/voice',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ssh:getPayload().ssh,voiceId:voice.id})});
+      if (!res.ok) throw Error();
+      saveVoice(voice.id);
+      $('voiceNote').textContent = voice.name+' is ready for Bobby’s next spoken reply.';
+    } catch (_) {
+      $('voiceNote').textContent = 'Couldn’t update Bobby. Check the Pi connection in Wi-Fi & SSH, then retry.';
+    } finally {
+      $('labVoice').disabled = $('applyVoice').disabled = $('refreshVoices').disabled = false;
+    }
+  };
   // --- Source Code Viewer (Slide 11) ---
   async function showSourceFile(filename) {
     if (!piSourceCache) {
@@ -1799,6 +1881,9 @@
   });
 
   $('previewVoiceBtn').addEventListener('click', async () => {
+    stopNarration();
+    stopAudition();
+    const version = audition;
     const btn = $('previewVoiceBtn');
     btn.disabled = true;
     btn.textContent = 'Synthesizing...';
@@ -1809,7 +1894,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           elevenKey: $('elevenKey').value.trim(),
-          elevenVoiceId: $('elevenVoiceId').value.trim(),
+          elevenVoiceId: $('labVoice').value,
           text,
         }),
       });
@@ -1817,17 +1902,19 @@
         const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
         throw new Error(err.error);
       }
-      const url = URL.createObjectURL(await res.blob());
+      const blob = await res.blob();
+      if (version!==audition) return;
+      const url = URL.createObjectURL(blob);
       const audioEl = $('voiceAudio');
       audioEl.src = url;
       audioEl.style.display = 'block';
       audioEl.play().catch(() => {});
     } catch (err) {
-      openConsole();
+      if (version!==audition) return;
+      $('voiceNote').textContent = 'Preview unavailable. Check ElevenLabs credits and voice access.';
       appendLog(`❌ ElevenLabs preview error: ${err.message}`, 'done-err');
     } finally {
-      btn.disabled = false;
-      btn.textContent = '🔊 Hear Voice Here';
+      if (version===audition) { btn.disabled = false; btn.textContent = 'Preview on laptop'; }
     }
   });
 
@@ -3015,7 +3102,7 @@
     }
   });
 
-  // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + WIT.AI + GEMINI MINI-MCP + ELEVENLABS!) =====
+  // ===== TRUE-TO-LIFE STUDIO VOICE SIMULATOR (WAKE WORD + MIC + DEEPGRAM + GEMINI MINI-MCP + ELEVENLABS!) =====
   const SIM_HISTORY_STORAGE_KEY = 'bobby_sim_voice_history_v1';
   let studioVoiceBusy = false;
   let studioVoiceHistory = (() => {
@@ -3239,7 +3326,7 @@
       parts.push(`<span class="xray-step ${cls}">${icon} ${label}${timeTxt}</span>`);
     };
 
-    if (state.stt) addPill('🗣️', state.stt.label || 'Wit.ai', state.stt.status, state.stt.ms);
+    if (state.stt) addPill('🗣️', state.stt.label || 'Deepgram', state.stt.status, state.stt.ms);
     if (state.gemini) addPill('🧠', 'Gemini', state.gemini.status, state.gemini.ms);
     if (state.tool) addPill('🔌', state.tool.name || 'Tool', state.tool.status, state.tool.ms);
     if (state.tts) addPill('🔊', state.tts.label || 'ElevenLabs', state.tts.status, state.tts.ms);
@@ -3282,7 +3369,7 @@
     let offset = 0;
     chunks.forEach((c) => { merged.set(c, offset); offset += c.length; });
 
-    // Downsample linearly to 16,000 Hz mono Int16 (matches Pi's Wit.ai WAV format)
+    // Downsample linearly to 16,000 Hz mono Int16 (matches the Studio WAV upload format)
     const dstRate = 16000;
     const ratio = srcRate / dstRate;
     const dstLen = Math.max(1, Math.floor(merged.length / ratio));
@@ -3656,7 +3743,7 @@
 
     try {
       stopNarration();
-      // Pause any playing music/radio/story cleanly BEFORE opening the mic so it never bleeds into Wit.ai!
+      // Pause any playing music/radio/story cleanly BEFORE opening the mic so it never bleeds into Deepgram!
       sendStudioHudCmd({ type: 'uiCommand', data: { type: 'voice_capture_pause_media' } });
       shouldResumePausedMedia = true;
       playStudioWakeChime(true);
@@ -3666,36 +3753,24 @@
       if (!transcript) {
         // Wait briefly for the wake chime & speaker buffer to go completely silent before recording the mic
         await new Promise((r) => setTimeout(r, 260));
-        const witToken = $('witToken')?.value.trim() || '';
-        sendStudioHudCmd({
-          type: 'studioState',
-          state: 'LISTENING',
-          subtitle: witToken ? 'Listening via laptop mic (Wit.ai)...' : 'Listening via laptop mic...',
-        });
-        xray.stt = { label: witToken ? 'Wit.ai' : 'Browser STT', status: 'active' };
+        sendStudioHudCmd({ type:'studioState', state:'LISTENING', subtitle:'Listening via laptop mic…' });
+        xray.stt = { label:'Deepgram', status:'active' };
         renderStudioXray(xray);
-
-        if (witToken) {
+        {
           const rec = await recordLaptopMicWav();
           if (rec.cancelled) return;
           if (!rec.wavBase64) throw new Error('No microphone audio captured.');
-          sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Wit.ai...' });
+          sendStudioHudCmd({ type: 'studioState', state: 'THINKING', subtitle: 'Decoding your voice with Deepgram...' });
           const sttStart = performance.now();
           const sttRes = await fetch('/api/studio/voice-stt', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ witToken, wavBase64: rec.wavBase64 }),
+            body: JSON.stringify({ wavBase64: rec.wavBase64 }),
           });
           const sttData = await sttRes.json();
           if (!sttRes.ok || !sttData.ok) throw new Error(sttData.error || `STT HTTP ${sttRes.status}`);
           transcript = (sttData.text || '').trim();
-          xray.stt = { label: 'Wit.ai', status: 'done', ms: performance.now() - sttStart };
-          renderStudioXray(xray);
-        } else {
-          appendLog('[Studio Voice] No Wit.ai token on Slide 8—using browser SpeechRecognition fallback.', 'stderr');
-          const sttStart = performance.now();
-          transcript = (await transcribeBrowserFallback()).trim();
-          xray.stt = { label: 'Browser STT', status: 'done', ms: performance.now() - sttStart };
+          xray.stt = { label: 'Deepgram', status: 'done', ms: performance.now() - sttStart };
           renderStudioXray(xray);
         }
       } else {

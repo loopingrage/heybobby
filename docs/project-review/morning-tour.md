@@ -33,7 +33,7 @@ Open **Studio**. Ask for one small change. Try “Make a card that gives me one 
 
 ## What goes where?
 
-The Pi listens for its wake word locally. The normal cloud voice path sends a short audio clip to Wit.ai, then words and selected context to Gemini, and reply text to ElevenLabs. Studio uses cloud services too. Leave passwords and private details out of conversations and test prompts.
+The Pi listens for its wake word locally. The normal cloud voice path streams audio to Deepgram, then words and selected context to Gemini, and reply text to ElevenLabs. Studio uses cloud services too. Leave passwords and private details out of conversations and test prompts.
 
 **Settings → Review saved facts** lets you pick one saved fact. Voice requests to forget something open this same review. Confirm on screen. Recent conversation, Studio sessions, the other device and provider records are separate. Clearing one doesn't erase the others.
 

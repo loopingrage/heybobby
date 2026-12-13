@@ -3120,3 +3120,16 @@ body:is([data-workspace=studio],[data-workspace=qaLab]) .stage {max-width:1800px
   .slide[data-index="5"] .action-card {margin-bottom:0}
 }
 .profile-left-card .field:last-child,.profile-left-card #jokeTags {margin-bottom:0!important}
+
+@media(max-width:1280px) {
+  .workspaces{gap:6px}
+  .topbar{gap:10px}
+  .narrator-eq{display:none}
+}
+@media(max-width:600px) {
+  .workspaces{width:100%;overflow:auto;order:4}
+}
+
+#voiceNote {display:block;color:var(--text-dim);margin:6px 0 12px;line-height:1.45}
+#labVoice {text-overflow:ellipsis}
+#voiceAudio + p {margin:10px 0 20px;line-height:1.5}

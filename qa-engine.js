@@ -39,6 +39,20 @@ const DEFAULT_QA_SCENARIOS = [
     ],
   },
   {
+    id: 'continuous-wake',
+    title: 'Quick command in one breath (continuous wake enabled)',
+    category: 'core_voice',
+    enabled: false,
+    expected: [
+      'Bobby hears the entire question without a pause after the wake phrase',
+      'No ascending wake chime overlaps the question and Bobby answers the time once',
+    ],
+    steps: [
+      { type: 'speak', text: 'Hey Bobby what time is it?', waitAfterSec: 8 },
+      { type: 'screenshot', label: '01-quick-reply' },
+    ],
+  },
+  {
     id: 'morning-skip-and-stop',
     title: 'Start My Day: Voice Skip & Instant Stop Sync',
     category: 'morning_routine',
@@ -188,7 +202,7 @@ function execFileAsync(bin, args, opts = {}) {
 
 /**
  * Pad a 16kHz 16-bit mono PCM WAV buffer with clean leading/trailing silence
- * so openWakeWord and Wit.ai never clip the first or last syllable.
+ * so openWakeWord and Deepgram never clip the first or last syllable.
  */
 function padWav16kMono(wavBuf, leadSec = 0.35, trailSec = 0.65) {
   if (!Buffer.isBuffer(wavBuf) || wavBuf.length <= 44) return wavBuf;
@@ -373,6 +387,12 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_calendar.py`]: sources['bobby_calendar.py'],
+      [`${home}/bobby/bobby_family.py`]: sources['bobby_family.py'],
+      [`${home}/bobby/bobby_local.py`]: sources['bobby_local.py'],
+      [`${home}/bobby/bobby_network.py`]: sources['bobby_network.py'],
+      [`${home}/bobby/bobby_school.py`]: sources['bobby_school.py'],
+      [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
       [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
@@ -472,6 +492,12 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
     const sources = loadPiSourceFiles();
     await uploadFilesSFTP(ssh, {
       [`${home}/bobby/bobby_activity.py`]: sources['bobby_activity.py'],
+      [`${home}/bobby/bobby_calendar.py`]: sources['bobby_calendar.py'],
+      [`${home}/bobby/bobby_family.py`]: sources['bobby_family.py'],
+      [`${home}/bobby/bobby_local.py`]: sources['bobby_local.py'],
+      [`${home}/bobby/bobby_network.py`]: sources['bobby_network.py'],
+      [`${home}/bobby/bobby_school.py`]: sources['bobby_school.py'],
+      [`${home}/bobby/bobby_flux.py`]: sources['bobby_flux.py'],
       [`${home}/bobby/bobby_turns.py`]: sources['bobby_turns.py'],
       [`${home}/bobby/bobby_engine.py`]: sources['bobby_engine.py'],
       [`${home}/bobby/bobby_server.py`]: sources['bobby_server.py'],
@@ -582,7 +608,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
             // Wait cleanly until Bobby enters LISTENING (and chime finishes!) before speaking the command
             await runSSHCommand(
               ssh,
-              'for _i in $(seq 1 20); do curl -s http://localhost:8080/api/state | grep -q \'"state": "LISTENING"\' && break; sleep 0.15; done; sleep 0.35'
+              'for _i in $(seq 1 20); do curl -s http://localhost:8080/api/state | grep -q \'"state": "LISTENING"\' && break; sleep 0.15; done; sleep 0.85'
             );
             if (step.captureDuring) {
               await takeRemoteShot(step.captureDuring);
@@ -896,7 +922,7 @@ function createQaEngine({ runSSHCommand, uploadFilesSFTP, resolveSSHConfig, load
       '- {"type":"wait","seconds":2}',
       'IMPORTANT RULES FOR REALISTIC PASSING STEPS:',
       '1. ALWAYS split wake word ({"type":"speak","text":"Hey Bobby","waitAfterSec":1.4}) and the command into two consecutive speak steps BEFORE EVERY voice command! The ONLY exception is bare "STOP" while an alarm or timer is actively ringing.',
-      '2. Use realistic waitAfterSec timings: 8-10s for normal voice commands (Wit.ai + Gemini + ElevenLabs TTS), 16-18s for YouTube music playback, and 2-3s after button taps.',
+      '2. Use realistic waitAfterSec timings: 8-10s for normal voice commands (Deepgram + Gemini + ElevenLabs TTS), 16-18s for YouTube music playback, and 2-3s after button taps.',
       '3. For short countdowns (5-15 seconds), use a TIMER ("Set a 5 second timer") rather than a wall-clock alarm, or tap page 2 + [data-test-alarm].',
       '4. When testing a custom mini-app (like Rotom Card Scanner), say "Hey Bobby" then "Open <App Title>" (waitAfterSec: 8) and optionally invoke one of its voice tools!',
       'Respond ONLY with strict JSON: { "scenarios": [ { "id": "slug", "title": "...", "category": "...", "enabled": true, "expected": ["..."], "steps": [...] } ] }',

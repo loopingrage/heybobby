@@ -10,7 +10,7 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 
 *Try it yourself. Tap the little house with the flag. Each row of the drawing is one byte. How many bytes does the heart need?*
 
-[Features](#features-at-a-glance) · [Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
+[Features](#features-at-a-glance) · [Run the simulator](#run-the-simulator) · [Explore the silent QA lab](#test-the-pi-without-waking-the-house) · [See how Bobby listens](#one-wake-word-three-ways-to-finish) · [Home Automation](#home-automation) · [Build a mini app](#give-bobby-a-new-trick) · [Wire up a Pi](#build-the-real-thing)
 
 ## Features at a glance
 
@@ -20,7 +20,10 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | --- | --- |
 | 🎙️ **Hands-free conversation** | Say “Hey Bobby” or tap the mic. Answer a question, pick “number two” or ask a follow-up without repeating the wake word. A soft cue and a shrinking indicator tell you when Bobby is listening. |
 | 🗣️ **Voice and touch together** | Start by voice and finish with a tap. Browse quietly by touch. Interrupt a spoken reply, mute the speakers or pause microphone listening independently. |
+| 💡 **[Home Automation](#home-automation)** | Say “Hey Bobby, turn off the lights” from under the covers or start a 12-hour thermostat fan timer. In Mission Control, parents choose which Google Home devices Bobby can use. |
 | 🌤️ **Lookout clock** | Watch the sun cross the lake and the stars come out. Turn on local weather for a tiny temperature reading, real sunrise and sunset times, clouds, fog, rain and snow. |
+| 📚 **School calendar** | [Sync approved desktop calendars](docs/project-review/school.md), check off work locally and ask what’s due tomorrow. |
+| 🍦 **Around town** | [Find a saved place](docs/project-review/location.md), ask “Is it open?” or check the weather before leaving. |
 | 🧭 **Home and quests** | See the next alarm and today's open tasks. Add homework by subject and due date, set timed reminders and check things off as you go. |
 | 🌱 **My moment** | Pick one quest for ten quiet minutes, take a five-minute break or get a single idea for something to do away from the screen. |
 | ⏰ **Alarms and timers** | Choose sounds and snooze limits, link a wake-up to a routine, or just say “Stop” while it rings. Unattended chimes stop after a minute. |
@@ -30,7 +33,8 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 | 🔎 **Pokémon scanner** | Look up 1,025 species by name or Pokédex number. Compare stats, switch to shiny artwork, explore evolution families and star favorites. |
 | 🧠 **Teach Bobby** | Choose among illustrated matches when speech gets fuzzy. Save a nickname or sound-alike on the device, try it again and forget it whenever you like. |
 | 🎨 **Pixel postcards** | Find the hidden 8 × 8 drawing board, pass a mystery picture to a friend and see each row turn into binary as you draw. |
-| ⚙️ **Personal settings** | Switch on a low-glare night display, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
+| 🧳 **Travel Wi-Fi** | Join a personal Wi-Fi network on the Pi touchscreen. Let weather follow the network or set a ZIP for each stop. |
+| ⚙️ **Personal settings** | Follow sunrise and sunset or keep a light or dark display. Switch on low-glare bedside mode, change accent colors, adjust music filtering, review saved facts individually or clear recent conversation. |
 
 <p align="center">
   <img src="docs/tour/clock-noon.png" width="32%" alt="Noon sunlight over the lookout">
@@ -40,16 +44,28 @@ Myles wanted a Pokémon scanner. Papa wanted a way to test a talking computer in
 
 *One clock, three skies. These previews use sample weather.* The landscape follows local time offline. In **Settings → Clock weather**, choose **Use my area** or enter a nearby US ZIP. [Open-Meteo](https://open-meteo.com/) receives the ZIP you look up and rounded coordinates for forecast requests. Only the rounded area is saved on the device. **Turn off** clears it.
 
+![The Golden Gate Bridge at dusk, Tokyo Tower at night and a Lake Tahoe ski lift in the morning](docs/tour/clock-scenes.png)
+
+**Pick a view in Settings → Clock scene.** Watch a sailboat cross San Francisco Bay, catch the train below Tokyo Tower, ride the chairlift over Lake Tahoe or return to the original Lookout. Every scene follows your local time and weather. In **Appearance**, Auto uses the forecast’s sunrise and sunset or 6 AM to 6 PM offline. Choose Light or Dark to override it. Bedside Night Mode takes priority until you turn it off.
+
+**Taking Bobby along?** Install Auto-start in Mission Control before leaving. On the Pi, open **Settings → Wi-Fi networks**, pick a WPA2 or WPA3 personal network and enter the password on the touchscreen. NetworkManager saves successful connections. The picker skips the family log. Hotel login pages, hidden networks and enterprise sign-ins need the desktop.
+
+Enable **Settings → Clock weather → Automatic city** to estimate the city at startup and when the network profile changes. [ipwho.is](https://ipwhois.io/documentation) sees the public IP. Open-Meteo gets coordinates rounded to a tenth of a degree. A VPN or ISP can put you in the wrong city. Enter a ZIP to override the estimate for this network. **Turn off** disables automatic lookup and clears saved areas. Weather follows the trip independently of the system time zone, alarms and saved places.
+
 ### On the laptop in Mission Control
 
 | Feature | What you can do |
 | --- | --- |
 | 🛠️ **Guided build** | Follow a narrated hardware and software walkthrough, test the mic and speakers, upload a custom wake-word model and launch the Pi kiosk over SSH. |
+| 🎙️ **Voice & Personality** | Open step 13 and refresh after adding a voice in ElevenLabs. Custom voices appear first. **Preview on laptop** uses speech credits. **Use voice on Pi** changes the next ElevenLabs reply over SSH without restarting Bobby. Private local speech and story narrators stay separate. |
 | 🖥️ **Browser simulator** | Try all six touchscreen pages with sample data before buying hardware. Test layouts, timers and mini apps at the size of the real display. |
 | 🧩 **Mini App Studio** | Describe an idea to Gemini, inspect the proposed changes, install or undo them and push apps to the Pi. Give a card voice tools, saved state and filtered web lookups. |
 | 🧪 **Silent hardware QA** | Send synthesized speech and taps to the real Pi, capture the screen and virtual speaker output, then replay the run alongside Gemini's assessment. |
 | 🔧 **Optional Auto-Heal** | Let the lab propose a fix on a separate Git branch, redeploy it and repeat a failing scenario within a retry limit. Review the patch yourself. |
+| 🏡 **Google Home for parents** | [Follow the guide](docs/project-review/lights.md) to select a child’s room, allow specific lights and optionally grant a thermostat fan for 12 hours at a time. The Pi handles voice commands with the laptop closed. |
 | 👪 **Family activity** | Inspect a password-protected daily timeline of commands, replies, taps and outcomes. Compare estimated active time with voice time and trace a surprising answer back to the request. |
+
+> **Before using cloud features with children** · [Google’s Gemini API terms](https://ai.google.dev/gemini-api/terms) exclude apps directed at or likely to be accessed by under-18s. The age filter controls content only. Keep cloud experiments separate from child use. See [location, provider eligibility and the proposed local alternative](docs/project-review/location.md).
 
 ## Run the simulator
 
@@ -145,11 +161,11 @@ The [turn policy](pi/bobby_turns.py) and [voice engine](pi/bobby_engine.py) hand
 
 That was an actual transcription from our synthetic speech tests. The scanner uses a local [Pokédex index](pi/hud/pokedex.json) with 1,025 species and 1,351 entries including forms. It tries names, numbers, learned shortcuts, pronunciation aliases and a combination of spelling distance and sound. An uncertain match can offer up to three illustrated choices.
 
-Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayquaza the nickname “rain dragon.” Try it, then use **Forget** and try again. The shortcut lives in that browser. The [scanner guide](docs/project-review/scanner.md) explains the optional Wit.ai vocabulary import, contextual hints and matching benchmark.
+Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayquaza the nickname “rain dragon.” Try it, then use **Forget** and try again. The shortcut lives in that browser. The [scanner guide](docs/project-review/scanner.md) explains Deepgram keyterms, contextual hints and matching benchmark.
 
 ## How the pieces fit
 
-![System map showing Mission Control over SSH and SFTP, the Pi kiosk and Python service, local storage, Wit.ai, Gemini and ElevenLabs](docs/tour/system.png)
+![System map showing Mission Control over SSH and SFTP, the Pi kiosk and Python service, local storage, Deepgram, Gemini and ElevenLabs](docs/tour/system.png)
 
 | Layer | What lives there | Where to start reading |
 | --- | --- | --- |
@@ -157,7 +173,8 @@ Star a favorite, explore its **Family**, or open **Teach Bobby** and give Rayqua
 | Pi audio | Local openWakeWord detection, 16 kHz audio processing, command capture, interruption and speech playback | [bobby_engine.py](pi/bobby_engine.py) · [wake model](hey_bobby.onnx) |
 | Pi service | Threaded Python HTTP server on port 8080. The display posts actions and receives state, audio levels and commands over Server-Sent Events. | [bobby_server.py](pi/bobby_server.py) |
 | Bobby Dex | Fullscreen Chromium, six touch pages, alarms, music, sleep stories, morning routines and mini apps | [HUD](pi/hud/) · [scanner](pi/hud/scanner.js) |
-| Cloud | Wit.ai transcribes commands. Gemini handles reasoning and tool requests. ElevenLabs voices replies. Some commands take a local shortcut after transcription. | [Voice engine](pi/bobby_engine.py) · [QA engine](qa-engine.js) |
+| Google Home | A separate service on the Pi refreshes Google access, checks room assignments, sends approved commands and reads back device state. | [Parent setup](home.mjs) · [Pi controller](home/controller.py) |
+| Cloud | Deepgram Flux transcribes streaming commands. Gemini handles reasoning and tool requests. ElevenLabs voices replies. Some commands take a local shortcut after transcription. | [Voice engine](pi/bobby_engine.py) · [QA engine](qa-engine.js) |
 
 Once installed, the Pi runs independently of the laptop. Keep the kiosk open for scheduled alarms. The browser checks the clock, so the Python process can be healthy while the alarm display is closed.
 
@@ -192,11 +209,65 @@ Our desk setup uses a Raspberry Pi 4 Model B, 5 V / 3 A USB-C supply, a 7-inch 1
 
 1. **Connect.** Enable SSH, sign in to the Pi desktop and put both machines on a trusted network. In Mission Control, click the Pi connection control and enter the host, username and SSH credentials.
 2. **Prepare the Pi.** Follow the build guide through the audio and Python environment steps. Mission Control installs dependencies and builds the virtual environment under `~/bobby/venv`.
-3. **Give Bobby a voice.** In the keys step, configure `WIT_AI_TOKEN` (server token), `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`. Select a voice and a model available to your accounts. Sync the code and try the microphone test.
+3. **Give Bobby a voice.** Choose [local speech or Deepgram](docs/project-review/streaming.md). For eligible cloud tests, configure `DEEPGRAM_API_KEY`, `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`. Select a voice and a model available to your accounts. Sync the code and try the microphone test.
 4. **Teach the wake word.** Upload the included [hey_bobby.onnx](hey_bobby.onnx) in the wake-word step. Test Gemini and speaker playback before launching. These hardware checks can play out loud.
 5. **Launch.** Sync and launch in the build guide. Chromium opens [the local Pi display](http://localhost:8080/) on the Pi. Autostart is optional.
 
+**Unplugged the USB mic?** With the default Pi configuration, the clock shows “Reconnecting mic” if audio stops arriving. Plug the mic back in and wait for standby before saying “Hey Bobby.” Bobby reopens the physical PipeWire input and clears the wake detector’s old audio. The status endpoint reports `wakeFrameAgeMs` for diagnostics. Explicit PortAudio device overrides use the legacy capture path.
+
 **Lost the kiosk?** Double-click **Open Bobby** on the Pi desktop or run `~/bobby/open-bobby.sh`. **No sound?** Check **Mute Pi** and the HDMI output. Our USB microphone also advertises a headphone jack, which can happily play the entire reply into thin air. **Mic off?** Enable it separately in Settings. Speaker mute silences future alarms too.
+
+## Home Automation
+
+You’re tucked in. The reading lamp is still on. The switch is all the way across the room. This is the moment a voice assistant earns its spot on the nightstand.
+
+**“Hey Bobby, turn off the lights.”** Bobby knows which lights you mean because a parent picked them in [Mission Control → Google Home](http://localhost:4321/home.html). Once you save, close the laptop. The Pi talks directly to Google Home over the internet.
+
+**Google Home is the only home automation system this repo supports today.** The Bobby Dex controls approved lights by room and can run the fan on one thermostat.
+
+| Say “Hey Bobby…” | What happens |
+| --- | --- |
+| “Turn on the lights.” | Only the approved lights in the child’s room turn on. |
+| “Turn off the kitchen lights.” | Bobby looks for lights explicitly approved in the kitchen. Other rooms stay as they were. |
+| “Turn on the fan.” | The selected thermostat starts a 12-hour fan timer. Temperature and HVAC mode stay unchanged. |
+| “Turn off the fan.” | Bobby cancels the timer. Heating or cooling can still run the fan. |
+
+### Give Bobby the keys to one room
+
+1. Once the [Pi is running](#build-the-real-thing), open **Google Home** on the laptop. The [parent guide](docs/project-review/lights.md) walks you through Home Premium Advanced, the Google Cloud project, OAuth sign-in and Pi pairing.
+2. Pick a home and the child’s room. New households start with every device unchecked. Select individual lights and up to one supported thermostat fan. The beta allows twelve devices total.
+3. Review **Outside this room** separately. In the example below, Bobby can run the hall fan while the hall light stays off-limits.
+4. Click **Save to Pi**. Bobby checks the connection without switching anything. Each save replaces the previous permissions. Use **Manage access** to remove Pi controls.
+
+<details>
+<summary>See the permission picker with a fictional home</summary>
+
+![A parent has allowed the bedroom reading lamp and hall thermostat fan, leaving the hall overhead light unchecked.](docs/tour/home-permissions.png)
+
+</details>
+
+**Why say “Hey Bobby” again?** For device commands, Bobby requires a fresh wake word. A follow-up answer, a model suggestion or a silent QA run can’t flip a switch. Anyone within earshot can use the wake word. If a device moves rooms, Bobby refuses the old assignment until a parent reviews it.
+
+### What would you make your room do?
+
+These are project ideas to build together. Start with a pretend lamp on the simulator screen. Give it an on switch, an off switch and a way to tell Bobby it’s offline.
+
+| Project | First experiment | Take it further |
+| --- | --- | --- |
+| 📚 **Reading fort** | Teach Bobby “reading time” and have the pretend lamp come on when you start a chapter. | Add a 20-minute timer. Can you give the reader a gentle heads-up and a chance to ask for five more minutes? |
+| 🚀 **Mission to Mars** | Draw a spaceship window in the pixel studio. Pick a color for launch, orbit and landing. | Add support for a color bulb and make the room match each stage of the story. |
+| 🌱 **Plant detective** | Guess which corner of the room gets the most sunlight. Record your guesses for a week. | Connect a light sensor and ask Bobby to graph the readings. Did the sunniest spot change after lunch? |
+
+Try this together before connecting a real lamp. Put two pretend lamps in different rooms and give them the same name. Can you prove that “turn off the lights” leaves the other room alone?
+
+### Connect another home automation system
+
+Want to try Home Assistant, a Philips Hue Bridge or a Lutron Caséta hub? Start with one lamp and one command. The current controller speaks Google’s API, so a new integration needs code on both the laptop and the Pi.
+
+1. **Discover the lamp.** In [Mission Control’s Home setup](home.mjs), look at `summarized()` and `roomPermissions()`. Map the new system’s rooms and devices into the picker. Let a parent choose the lamp and save its ID in private configuration. Keep new devices unchecked.
+2. **Reuse the voice command.** Follow `home_action()` in the [voice engine](pi/bobby_engine.py). It already turns “turn off the lights” into `lights-off`. Keep that small vocabulary and the fresh wake-word check.
+3. **Teach the Pi to speak to the hub.** Use [the controller](home/controller.py) as a guide. Route the action to the selected provider, verify the saved lamp still belongs to the approved room, send one off command and read back the state. Keep credentials in the [Pi service](home/install.py) so the laptop can sleep.
+4. **Try to fool it.** Extend the [simulated device tests](tests/test_home.py). Move the lamp to another room, unplug the pretend hub or have it report that the lamp is still on. Bobby should never claim success in those cases.
 
 ## What gets saved
 
@@ -204,7 +275,8 @@ We built this for a family. Before handing it to someone else, explain what the 
 
 - **Family activity.** The display shows **Family log on**. The Pi keeps daily JSON Lines files in `~/bobby/data/activity/` with recognized commands, replies, taps, choices and outcomes. The ledger excludes raw recordings and individual keystrokes. Text can still be sensitive. Files are unencrypted, owner-only, with a 14-day rolling window and an 8 MiB daily threshold.
 - **Review.** Open [Family](http://localhost:4321/activity.html) on the laptop. This feature needs `SSH_HOST`, `SSH_USER` and `SSH_PASSWORD` in the local `.env` and prompts for the Pi password. It reads one day over SSH and locks after five minutes. Time estimates cover everyone using that device. [How they're calculated](docs/project-review/conversations.md)
-- **Cloud calls.** Commands go to Wit.ai. Relevant conversation and app context can go to Gemini. Reply text goes to ElevenLabs. These services may charge for use.
+- **Cloud calls.** Cloud commands stream to Deepgram by default. The [streaming voice engine](docs/project-review/streaming.md) supports saying “Hey Bobby, set a timer for five minutes” in one breath or pausing for the chime. Relevant conversation and app context can go to Gemini. Reply text goes to ElevenLabs. These services may charge for use.
+- **Google Home.** Home, room and device IDs come from your account. Mission Control keeps private setup files in `~/.config/bobby-parent`. **Save to Pi** installs the selection and renewable Google credentials under `/etc/bobby-home`, readable by root. Google’s grant is broader than the commands Bobby exposes. Protect both machines and keep those files out of Git. If Google’s testing consent expires, sign in again and save to the Pi again.
 - **QA evidence.** Test runs can capture the full desktop, sound, logs and app state. Selected evidence goes to the cloud judge. Check recordings and screenshots before sharing. Keep `.env`, `logs/`, `qa-data/`, `studio-data/` and caches out of Git.
 - **Network boundary.** Mission Control binds to laptop loopback. The Pi service listens on the network and provides control endpoints. Keep it on a trusted LAN. Don't forward port 8080 to the internet.
 
@@ -216,7 +288,7 @@ npx playwright install chromium
 npm run test:ui
 ```
 
-The Node suite checks app revisions, activity estimates and name matching. Playwright drives the simulator, scanner, alarm controls, Family view and Studio against disposable services. With the Pi Python dependencies installed, run the following from the repository root.
+The Node suite checks app revisions, activity estimates, name matching and room permissions. The [Google Home browser test](tests/home-browser.js) uses fictional devices, and [Python tests](tests/test_home.py) simulate device commands and readback. Playwright drives the simulator, scanner, alarm controls, Family view and Studio against disposable services. With the Pi Python dependencies installed, run the following from the repository root.
 
 ```sh
 PYTHONPATH=pi python3 -m unittest discover -s tests
