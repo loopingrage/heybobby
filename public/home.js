@@ -20,11 +20,17 @@
     const r = await fetch('/api/home',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({op,session,...fields})});
     const data=await r.json().catch(()=>({}));
+    if (data.code==='HOME_ADVANCED_REQUIRED' && session && step===4) {
+      resetDevices();
+      $('controls').hidden=true;
+      $('membershipHelp').hidden=$('retryHomes').hidden=false;
+    }
     if (!r.ok) throw Error(data.error || 'Connection failed. Open Mission Control on this laptop.');
     return data;
   }
   function show(index) {
     step=index;
+    $('membershipHelp').hidden=$('retryHomes').hidden=true;
     try { localStorage.setItem('homeGuideStep',String(index)); } catch {}
     notice('');
     document.querySelectorAll('article').forEach((el,i)=>el.hidden=i!==index);
@@ -112,15 +118,24 @@
     $('bind').disabled=$('refresh').disabled=true;
     for(const key of ['devices','climate','states','saved']) $(key).replaceChildren();
   }
+  $('retryHomes').onclick=action(loadHomes);
   async function loadHomes(){
     const id=++version;
     resetDevices();
     $('controls').hidden=true;
     $('locked').hidden=true;
+    $('membershipHelp').hidden=$('retryHomes').hidden=true;
     notice('Looking for homes…');
-    const {homes}=await api('homes');
-    if (id!==version) return;
-    if (!homes.length) throw Error('No available homes. Check your membership and Google account.');
+    let homes;
+    try {
+      ({homes}=await api('homes'));
+      if (!homes.length) throw Error('No available homes. Check your membership and Google account.');
+    } catch(e) {
+      if (id!==version || step!==4) return;
+      $('retryHomes').hidden=false;
+      throw e;
+    }
+    if (id!==version || step!==4) return;
     $('homes').replaceChildren(...homes.map(h=>new Option(h.name,h.id)));
     if (homes.some(h=>h.id===binding?.structureId)) $('homes').value=binding.structureId;
     $('controls').hidden=false;

@@ -24,6 +24,8 @@ const {chromium}=require('playwright');
     await page.route('**/api/home',r=>{
       const message=r.request().postDataJSON();
       requests.push(message.op);
+      if (message.op==='homes' && requests.filter(op=>op==='homes').length===1)
+        return r.fulfill({status:403,json:{code:'HOME_ADVANCED_REQUIRED',error:'Advanced required.'}});
       return r.fulfill({json:mock[message.op]});
     });
     await page.goto('http://127.0.0.1:'+server.address().port+'/home.html');
@@ -33,7 +35,12 @@ const {chromium}=require('playwright');
     await page.click('#unlock button');
     await page.setInputFiles('#json',{name:'fixture.json',mimeType:'application/json',buffer:Buffer.from('{}')});
     await page.click('#connect');
+    await page.waitForSelector('#membershipHelp');
+    assert.equal(await page.isVisible('#controls'),false);
+    await page.click('#retryHomes');
     await page.check('#devices input');
+    assert.equal(await page.isVisible('#membershipHelp'),false);
+    assert.equal(requests.filter(op=>op==='connect').length,1);
     await page.click('#bind');
     await page.waitForSelector('#power button');
     assert(!requests.includes('power'));

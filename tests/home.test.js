@@ -32,3 +32,16 @@ test('Parent route blocks non-local callers and unauthorized commands',async()=>
   assert.equal(res.code,403);
   assert.match(res.out.error,/Unlock/);
 });
+
+test('Google Home recognizes a subscription denial inside HTTP 200 without echoing provider data',async t=>{
+  const {call}=await import('../home.mjs');
+  const text='At least one Home Premium Advanced subscription is required.';
+  let message;
+  t.mock.method(global,'fetch',async()=>Response.json({jsonrpc:'2.0',id:1,...message}));
+  for(const response of [{result:{isError:true,content:[{type:'text',text}]}},{error:{message:text}}]){
+    message=response;
+    await assert.rejects(call('unused','list_homes'),/Home Premium Advanced/);
+  }
+  message={result:{isError:true,content:[{type:'text',text:'private account info'}]}};
+  await assert.rejects(call('unused','list_homes'),e=>/list homes/.test(e.message) && !e.message.includes('private'));
+});

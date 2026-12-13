@@ -39,8 +39,18 @@ async function authorize(client, same) {
         res.writeHead(403).end(); return;
       }
       const code = u.searchParams.get('code');
-      res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
-      res.end(code ? 'Return to your terminal to verify Google Home.' : 'Authorization cancelled.');
+      const nonce=random();
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+        'Referrer-Policy':'no-referrer','Content-Security-Policy':
+          `default-src 'none'; frame-ancestors 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`});
+      res.end(`<!doctype html><html lang="en"><meta charset="utf-8">
+        <title>Google Home · Mission Control</title>
+        <script nonce="${nonce}">history.replaceState(null,'','/oauth/complete')</script>
+        <style nonce="${nonce}">body{margin:12vh auto;padding:2rem;max-width:32rem;background:#0a141c;color:#eff5f5;font:18px/1.5 system-ui}small{color:#90e3cd}</style>
+        <small>BOBBY · GOOGLE HOME</small>
+        <h1>${code ? 'Google sent your sign-in back to Bobby.' : 'Sign-in cancelled.'}</h1>
+        <p>Close this tab and return to the Google Home page in Mission Control.
+        ${code ? 'That page will show whether Google has granted access to your devices.' : 'You can try again there.'}</p></html>`);
       finish(code ? null : Error('Authorization cancelled.'),code);
     });
     const timeout = setTimeout(()=>finish(Error('Sign-in timed out.')),180000);
@@ -64,6 +74,12 @@ async function exchange(client, fields, same) {
   return tokens.access_token;
 }
 
+class AdvancedRequired extends Error {
+  constructor() {
+    super('Google requires an active Google Home Premium Advanced subscription.');
+  }
+}
+
 const methods = new Set(['list_homes','list_home_resources','list_home_states','run_home_actions']);
 export async function call(token, name, args={}) {
   if (!methods.has(name)) throw Error('Unsupported home operation.');
@@ -75,8 +91,18 @@ export async function call(token, name, args={}) {
   if (!response.ok) throw Error('Google Home HTTP '+response.status+'. Check access, plan and consent.');
   const raw = await response.text();
   const messages = raw.trim().startsWith('{') ? [raw] : raw.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5));
-  const result = messages.map(m=>JSON.parse(m)).find(m=>m.id===1)?.result;
-  if (!result || result.isError) throw Error('Google did not confirm this operation.');
+  const reply = messages.map(m=>JSON.parse(m)).find(m=>m.id===1);
+  const result = reply?.result;
+  if (!result || result.isError) {
+    // Match known service errors locally. Never echo arbitrary device or account data.
+    const reasons = [reply?.error?.message, ...(result?.content||[]).map(c=>c.text)];
+    if (reasons.some(text=>typeof text==='string' && /Home Premium Advanced subscription/i.test(text))) {
+      throw new AdvancedRequired();
+    }
+    const operation = {list_homes:'list homes',list_home_resources:'list devices',
+      list_home_states:'read device states',run_home_actions:'confirm the device command'}[name];
+    throw Error('Google Home couldn’t '+operation+'. Check access for the selected account and home.');
+  }
   if (result.structuredContent) return result.structuredContent;
   return JSON.parse(result.content.find(c=>c.type==='text').text);
 }
@@ -205,6 +231,8 @@ export async function handle(req,res) {
     }
     return res.sendStatus(400);
   } catch(e) {
+    if (e instanceof AdvancedRequired)
+      return res.status(403).json({code:'HOME_ADVANCED_REQUIRED',error:e.message});
     const msg = e.constructor===Error && !e.code ? e.message : 'Unable to complete setup. Check the account and client file.';
     return res.status(400).json({error:msg});
   }
